@@ -69,35 +69,30 @@ export function renderWaking(app, onCancel) {
   connStatus(app, 'سرور بازی خوابیده بود، داریم بیدارش می‌کنیم. چند ثانیه صبر کن…');
 }
 
-export function renderGame(app, { S, me, isHost, selected, handlers }) {
+export function renderGame(app, { S, me, isHost, selected, errMsg, handlers }) {
   const myHand = S.myHand || [];
   const judge = S.players.find((p) => p.id === S.judgeId);
   const iAmJudge = me.id === S.judgeId;
   let body = '';
-  const head = `<div class="top"><div class="logo">میمش کن!</div><div class="pill">اتاق ${esc(S.code)}</div></div>`;
+  const head = `<div class="top"><div class="logo">میمش کن!</div><div class="pill">اتاق ${esc(S.code)}</div></div>${errMsg ? `<div class="err" style="display:block">${esc(errMsg)}</div>` : ''}`;
   if (S.phase === 'lobby') {
     const ps = S.players.filter((p) => p.connected);
-    const canStart = isHost && ps.length >= MINP && ps.every((p) => p.ready);
+    const notReady = ps.filter((p) => !p.ready);
     body = `${head}
     <p class="hint">این کد رو بده به دوستات تا بیان توی اتاق:</p>
     <div class="card"><div class="roomcode">${esc(S.code)}</div>
     ${ps.map((p) => `<div class="player"><div class="avatar">${esc(p.name[0] || '؟')}</div>${esc(p.name)}${p.host ? ' (میزبان)' : ''}${p.id === me.id ? ' (تو)' : ''}<span class="tag ${p.ready ? 'ok' : ''}">${p.ready ? 'آماده' : 'منتظر'}</span></div>`).join('')}
     </div>
-    <p class="status">${fa(ps.length)} نفر توی اتاقن. برای شروع حداقل ${fa(MINP)} نفر لازمه و همه باید آماده باشن.</p>
+    <p class="status">${ps.length < MINP
+      ? `${fa(ps.length)} نفر توی اتاقن؛ برای شروع حداقل ${fa(MINP)} نفر لازمه. کد رو بده به دوستات.`
+      : notReady.length
+        ? `منتظر آماده شدن ${notReady.map((p) => esc(p.name)).join('، ')} هستیم؛ باید «آماده‌ام» بزنن.`
+        : 'همه آماده‌ان!'}</p>
     <div class="stack">
-      ${isHost ? `<button class="primary" id="start" ${canStart ? '' : 'disabled'}>شروع بازی</button>`
+      ${isHost ? `<button class="primary" id="start">شروع بازی</button>`
         : `<button class="primary" id="ready">${playerOf(S, me.id) && playerOf(S, me.id).ready ? 'آماده نیستم' : 'آماده‌ام'}</button>`}
       <button id="leave">ترک اتاق</button>
     </div>`;
-  } else if (S.phase === 'started') {
-    // فاز ۱: شروع بازی روی سرور ثبت شده؛ دورهای بازی در فاز ۲ روی سرور می‌آیند.
-    body = `${head}
-    <div class="card center">
-      <div class="sentence">بازی شروع شد!</div>
-      <p class="small">اتاق ${esc(S.code)} با ${fa(S.players.filter((p) => p.connected).length)} نفر روی سرور شروع شد. دورهای بازی به‌زودی همین‌جا می‌آیند.</p>
-      ${S.players.map((p) => `<div class="player"><div class="avatar">${esc(p.name[0] || '؟')}</div>${esc(p.name)}${p.host ? ' (میزبان)' : ''}${p.id === me.id ? ' (تو)' : ''}<span class="tag ${p.connected ? 'ok' : ''}">${p.connected ? 'داخل بازی' : 'قطع شده'}</span></div>`).join('')}
-    </div>
-    <div class="stack mt"><button id="leave">ترک اتاق</button></div>`;
   } else if (S.phase === 'submit') {
     const done = Object.keys(S.subs).length;
     const total = S.players.filter((p) => p.connected && p.id !== S.judgeId).length;
@@ -112,7 +107,8 @@ export function renderGame(app, { S, me, isHost, selected, handlers }) {
   } else if (S.phase === 'judging') {
     const order = S.subOrder || Object.keys(S.subs);
     body = `${head}
-    <div class="card"><div class="sentence">${esc(S.sentence)}</div></div>
+    <div class="pill center" style="align-self:center">دور ${fa(S.round)} از ${fa(ROUNDS)} · قاضی: ${esc(judge ? judge.name : '')}</div>
+    <div class="card mt"><div class="sentence">${esc(S.sentence)}</div></div>
     <p class="status">${iAmJudge ? 'کدوم خنده‌دارتره؟ روش بزن.' : 'قاضی داره انتخاب می‌کنه…'}</p>
     <div class="grid">${order.map((o) => `<button class="meme" data-owner="${o}" ${iAmJudge ? '' : 'disabled'}><img src="${cardImg(S.subs[o])}" alt="کارت میم"></button>`).join('')}</div>`;
   } else if (S.phase === 'result') {
@@ -130,7 +126,7 @@ export function renderGame(app, { S, me, isHost, selected, handlers }) {
     ${S.endMsg ? `<p class="status">${esc(S.endMsg)}</p>` : ''}
     <div class="card">${sorted.map((p, i) => `<div class="rank">${fa(i + 1)}. ${esc(p.name)}${p.id === S.judgeId ? ' (قاضی)' : ''}<span class="score">${fa(p.score)}</span></div>`).join('')}</div>
     <div class="stack mt">
-      ${isHost ? `<button class="primary" id="again">یه دست دیگه</button>` : ''}
+      ${isHost ? `<button class="primary" id="again">یه دست دیگه</button>` : `<p class="status">اگه میزبان «یه دست دیگه» بزنه، برمی‌گردیم توی لابی.</p>`}
       <button id="leave">برگرد خونه</button>
     </div>`;
   }

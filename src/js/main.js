@@ -1,5 +1,5 @@
-// نقطهٔ ورود و سیم‌کشی: ساخت اتاق، ورود با کد و لابی روی سرور خودمان (SignalR).
-// وضعیت اتاق روی سرور مرجع است؛ این فایل فقط نما را از سرور می‌گیرد و intent می‌فرستد.
+// نقطهٔ ورود و سیم‌کشی: ساخت اتاق، ورود با کد، لابی و بازی کامل روی سرور خودمان (SignalR).
+// وضعیت بازی روی سرور مرجع است؛ این فایل فقط نمای هر بازیکن را از سرور می‌گیرد و intent می‌فرستد.
 import { backendUrl } from './config.js';
 import { RoomConnection } from './signalr.js';
 import { renderHome, renderConnecting, renderWaking, connStatus, renderGame } from './ui.js';
@@ -7,8 +7,9 @@ import { renderHome, renderConnecting, renderWaking, connStatus, renderGame } fr
 const app = document.querySelector('#app');
 const me = { id: null, name: localStorage.getItem('mimesh-name') || '' };
 let conn = null;
-let S = null; // آخرین وضعیت اتاق از سرور
+let S = null; // آخرین نمای وضعیت از سرور
 let errMsg = '';
+let selected = null; // کارت انتخاب‌شده در دست، قبل از فرستادن
 let cancelled = false;
 
 function home() {
@@ -36,24 +37,39 @@ function isHost() {
   return !!(S && S.players.some((p) => p.id === me.id && p.host));
 }
 
+// هر عملیات بازی از سرور جواب می‌گیرد؛ خطا همان پیام فارسی سرور است و روی صفحه می‌نشیند،
+// تا هیچ دکمه‌ای بی‌صدا هیچ‌کاری نکند.
+async function act(target, ...args) {
+  if (!conn) return;
+  try {
+    const result = await conn.invoke(target, ...args);
+    if (!result.ok) {
+      errMsg = result.error || 'نشد، دوباره بزن.';
+    } else {
+      errMsg = '';
+      selected = null;
+      if (result.state) S = result.state;
+    }
+    render();
+  } catch (e) { /* قطع اتصال را onClose مدیریت می‌کند */ }
+}
+
 function render() {
   if (!S) { home(); return; }
   renderGame(app, {
-    S, me, isHost: isHost(), selected: null,
+    S, me, isHost: isHost(), selected, errMsg,
     handlers: {
       leave,
-      intent: (d) => { if (d.t === 'ready' && conn) conn.send('ToggleReady'); },
-      start: async () => {
+      intent: (d) => {
         if (!conn) return;
-        try {
-          const result = await conn.invoke('StartGame');
-          if (!result.ok) { errMsg = result.error; render(); }
-          else { S = result.state; render(); }
-        } catch (e) { /* قطع اتصال را onClose مدیریت می‌کند */ }
+        if (d.t === 'ready') conn.send('ToggleReady');
+        else if (d.t === 'pick') act('PickWinner', d.owner);
+        else if (d.t === 'next') act('Advance');
       },
-      again: () => {},
-      send: () => {},
-      selectCard: () => {},
+      start: () => act('StartGame'),
+      again: () => act('PlayAgain'),
+      send: () => { if (selected != null) act('SubmitCard', selected); },
+      selectCard: (card) => { selected = selected === card ? null : card; errMsg = ''; render(); },
     },
   });
 }
@@ -62,7 +78,12 @@ async function enterRoom(action, title) {
   cancelled = false;
   renderConnecting(app, title, () => { cancelled = true; cleanup(); S = null; home(); });
   conn = new RoomConnection(backendUrl(), {
-    onRoomUpdated: (state) => { S = state; render(); },
+    onRoomUpdated: (state) => {
+      // با عوض شدن مرحله، خطای قبلی دیگر معنی ندارد.
+      if (!S || S.phase !== state.phase || S.round !== state.round) { errMsg = ''; selected = null; }
+      S = state;
+      render();
+    },
     onClose: () => {
       if (cancelled) return;
       errMsg = 'اتصالت به سرور قطع شد. اینترنتت رو چک کن و دوباره وارد شو.';
@@ -92,6 +113,7 @@ async function enterRoom(action, title) {
     me.id = result.youId;
     S = result.state;
     errMsg = '';
+    selected = null;
     render();
   } catch (e) {
     if (cancelled) return;
@@ -109,6 +131,8 @@ function leave() {
   if (conn) conn.send('LeaveRoom');
   S = null;
   me.id = null;
+  selected = null;
+  errMsg = '';
   cleanup();
   home();
 }

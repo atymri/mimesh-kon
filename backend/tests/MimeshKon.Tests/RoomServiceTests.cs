@@ -99,10 +99,10 @@ public class RoomServiceTests
         rooms.CreateRoom("host", "میزبان");
         rooms.JoinRoom("g1", "1234", "سارا");
 
-        var state = rooms.ToggleReady("g1");
-        Assert.True(state!.Players.Single(p => p.Id == "g1").Ready);
-        state = rooms.ToggleReady("g1");
-        Assert.False(state!.Players.Single(p => p.Id == "g1").Ready);
+        Assert.Equal("1234", rooms.ToggleReady("g1"));
+        Assert.True(rooms.StateForPlayer("g1")!.Players.Single(p => p.Id == "g1").Ready);
+        Assert.Equal("1234", rooms.ToggleReady("g1"));
+        Assert.False(rooms.StateForPlayer("g1")!.Players.Single(p => p.Id == "g1").Ready);
         Assert.Null(rooms.ToggleReady("nobody"));
     }
 
@@ -121,6 +121,8 @@ public class RoomServiceTests
         var notReady = rooms.StartGame("host");
         Assert.False(notReady.Ok);
         Assert.Contains("آماده", notReady.Error);
+        Assert.Contains("سارا", notReady.Error);
+        Assert.Contains("رضا", notReady.Error);
 
         rooms.ToggleReady("g1");
         rooms.ToggleReady("g2");
@@ -130,7 +132,7 @@ public class RoomServiceTests
 
         var started = rooms.StartGame("host");
         Assert.True(started.Ok);
-        Assert.Equal(RoomPhases.Started, started.State!.Phase);
+        Assert.Equal(RoomPhases.Submit, started.State!.Phase);
     }
 
     [Fact]
@@ -157,9 +159,11 @@ public class RoomServiceTests
         rooms.JoinRoom("g1", "1234", "سارا");
         rooms.JoinRoom("g2", "1234", "رضا");
 
-        var (code, state) = rooms.RemovePlayer("host");
+        var (code, alive) = rooms.RemovePlayer("host");
         Assert.Equal("1234", code);
-        Assert.Equal(2, state!.Players.Count);
+        Assert.True(alive);
+        var state = rooms.StateForPlayer("g1")!;
+        Assert.Equal(2, state.Players.Count);
         var newHost = state.Players.Single(p => p.Host);
         Assert.Equal("g1", newHost.Id);
         Assert.True(newHost.Ready);
@@ -170,9 +174,9 @@ public class RoomServiceTests
     {
         var rooms = ServiceWithCodes("1234");
         rooms.CreateRoom("host", "میزبان");
-        var (code, state) = rooms.RemovePlayer("host");
+        var (code, alive) = rooms.RemovePlayer("host");
         Assert.Equal("1234", code);
-        Assert.Null(state);
+        Assert.False(alive);
 
         var join = rooms.JoinRoom("g1", "1234", "سارا");
         Assert.False(join.Ok);
@@ -190,8 +194,10 @@ public class RoomServiceTests
         rooms.ToggleReady("g2");
         rooms.StartGame("host");
 
-        var (_, state) = rooms.RemovePlayer("g1");
-        var dropped = state!.Players.Single(p => p.Id == "g1");
+        var (_, alive) = rooms.RemovePlayer("g1");
+        Assert.True(alive);
+        var state = rooms.StateForPlayer("host")!;
+        var dropped = state.Players.Single(p => p.Id == "g1");
         Assert.False(dropped.Connected);
         Assert.Equal(3, state.Players.Count);
     }
