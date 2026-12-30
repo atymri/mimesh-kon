@@ -125,20 +125,43 @@ function saveName(){
   me.name=n;localStorage.setItem('mimesh-name',n);errMsg='';return true;
 }
 /* ---- transport: MQTT over WebSocket, host is authoritative ---- */
-const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
-function brokerUrl(){
+/* چند واسطهٔ عمومی هم‌زمان: هرکدام که از شبکهٔ بازیکن برسد بازی روی همان می‌رود.
+   پورت ۴۴۳ جلوتر است چون شبکه‌های موبایل پورت‌های غیرمعمول را می‌بندند. */
+const BROKERS=[
+ 'wss://iot.coreflux.cloud:443/mqtt',
+ 'wss://demo-mqtt-ws.voltrus.id/mqtt',
+ 'wss://broker.connectmq.com:8084/mqtt',
+ 'wss://mqtt.eclipseprojects.io:443/mqtt',
+ 'wss://broker.emqx.io:8084/mqtt',
+ 'wss://broker.hivemq.com:8884/mqtt',
+ 'wss://test.mosquitto.org:8081/'
+];
+function brokerUrls(){
   const q=new URLSearchParams(location.search);
-  return q.get('mqtt')||BROKERS[0];
+  return q.get('mqtt')?[q.get('mqtt')]:BROKERS;
 }
-function topic(code,rest){return 'mimesh-kon/'+code+'/'+rest}
+let connTimer=null;
+function renderConnecting(title){
+  app.innerHTML=`
+  <div class="top"><div class="logo">میمش کن!</div></div>
+  <div class="card center">
+    <div class="sentence">${title}</div>
+    <p class="small" id="conn-status">در حال وصل شدن…</p>
+    <button id="conn-cancel">بی‌خیال، برگرد</button>
+  </div>`;
+  $('#conn-cancel').onclick=()=>{S=null;cleanup();renderHome()};
+}
+function connStatus(txt){const el=$('#conn-status');if(el)el.textContent=txt}
+function topic(code,rest){return 'sandbox/mimesh-kon/'+code+'/'+rest}
 function encStr(s){const b=new TextEncoder().encode(s);return [b.length>>8,b.length&255,...b]}
 function encLen(n){const o=[];do{let d=n%128;n=Math.floor(n/128);if(n>0)d|=128;o.push(d)}while(n>0);return o}
 function packet(type,body){return new Uint8Array([type,...encLen(body.length),...body])}
 class Mqtt{
   constructor(url,clientId,will,onMsg,onOpen,onClose){
-    this.onMsg=onMsg;this.onClose=onClose;this.buf=new Uint8Array(0);this.opened=false;
+    this.onMsg=onMsg;this.onClose=onClose;this.buf=new Uint8Array(0);this.opened=false;this.subs=new Set();this.failed=false;
     this.ws=new WebSocket(url,'mqtt');
     this.ws.binaryType='arraybuffer';
+    this.connTimeout=setTimeout(()=>{if(!this.opened){this.failed=true;try{this.ws.close()}catch(e){}}},10000);
     this.ws.onopen=()=>{
       const flags=0x02|(will?0x04:0);
       let body=[...encStr('MQTT'),4,flags,0,30,...encStr(clientId)];
@@ -155,7 +178,7 @@ class Mqtt{
         if(this.buf.length<i+len)break;
         const type=this.buf[0]>>4,body=this.buf.slice(i,i+len);
         this.buf=this.buf.slice(i+len);
-        if(type===2){this.opened=true;onOpen&&onOpen()}
+        if(type===2){clearTimeout(this.connTimeout);if(body[1]!==0){this.failed=true;try{this.ws.close()}catch(e){}return}this.opened=true;this.subs.forEach(t=>this.rawSub(t));onOpen&&onOpen()}
         if(type===3){
           const tl=(body[0]<<8)|body[1];
           const t=new TextDecoder().decode(body.slice(2,2+tl));
@@ -164,20 +187,60 @@ class Mqtt{
         }
       }
     };
-    this.ws.onclose=()=>{clearInterval(this.ping);if(!this.dead)this.onClose&&this.onClose()};
-    this.ws.onerror=()=>{};
+    this.ws.onclose=()=>{clearInterval(this.ping);clearTimeout(this.connTimeout);this.opened=false;if(!this.dead)this.onClose&&this.onClose()};
+    this.ws.onerror=()=>{try{this.ws.close()}catch(e){}};
   }
-  sub(t){if(this.ws.readyState===1)this.ws.send(packet(0x82,[0,1,...encStr(t),0]))}
+  rawSub(t){if(this.ws.readyState===1)this.ws.send(packet(0x82,[0,1,...encStr(t),0]))}
+  sub(t){this.subs.add(t);if(this.opened)this.rawSub(t)}
   pub(t,payload){if(this.ws.readyState===1)this.ws.send(packet(0x30,[...encStr(t),...new TextEncoder().encode(payload)]))}
-  close(){this.dead=true;clearInterval(this.ping);try{if(this.ws.readyState===1)this.ws.send(new Uint8Array([0xe0,0]));this.ws.close()}catch(e){}}
+  close(){this.dead=true;clearInterval(this.ping);clearTimeout(this.connTimeout);try{if(this.ws.readyState===1)this.ws.send(new Uint8Array([0xe0,0]));this.ws.close()}catch(e){}}
+}
+/* همهٔ واسطه‌ها هم‌زمان؛ پیام روی همه فرستاده و تکراری‌ها با شناسه حذف می‌شوند،
+   پس میزبان و مهمان فقط کافی است یک واسطهٔ مشترک داشته باشند. */
+class MqttMulti{
+  constructor(urls,clientId,will,onMsg,onOpen,onClose){
+    this.seen=new Map();this.queue=[];this.openedCount=0;this.dead=false;this.firedOpen=false;
+    this.onMsg=onMsg;this.onOpen=onOpen;this.onClose=onClose;
+    const willEnv=will?{topic:will.topic,payload:JSON.stringify({mid:'will-'+clientId,body:will.payload})}:null;
+    this.clients=urls.map((u,i)=>new Mqtt(u,clientId+'-'+i,willEnv,
+      (t,payload)=>{
+        let body=payload;
+        try{const d=JSON.parse(payload);
+          if(d&&d.mid){if(this.seen.has(d.mid))return;this.seen.set(d.mid,Date.now());body=d.body}
+        }catch(e){}
+        if(this.seen.size>500){const cut=Date.now()-60000;for(const[k,v]of this.seen)if(v<cut)this.seen.delete(k)}
+        this.onMsg(t,body);
+      },
+      ()=>{
+        this.openedCount++;
+        connStatus('وصل شدیم، داریم اتاق رو آماده می‌کنیم…');
+        const q=this.queue;this.queue=[];q.forEach(([t,pl])=>this.rawPub(t,pl));
+        if(!this.firedOpen){this.firedOpen=true;this.onOpen&&this.onOpen()}
+      },
+      ()=>{
+        if(this.dead)return;
+        const anyOpen=this.clients.some(c=>c.opened);
+        const allDone=this.clients.every(c=>c.failed||c.ws.readyState===3);
+        if(!anyOpen&&(this.firedOpen||allDone))this.onClose&&this.onClose();
+      }));
+  }
+  sub(t){this.clients.forEach(c=>c.sub(t))}
+  rawPub(t,payload){this.clients.forEach(c=>{if(c.opened)c.pub(t,payload)})}
+  pub(t,payload){
+    const env=JSON.stringify({mid:Math.random().toString(36).slice(2,12),body:payload});
+    if(this.clients.some(c=>c.opened))this.rawPub(t,env);
+    else this.queue.push([t,env]);
+  }
+  close(){this.dead=true;this.clients.forEach(c=>c.close())}
 }
 function randId(){return Math.random().toString(36).slice(2,10)}
 let aliveTimer=null,lastAlive=0,claimTimer=null;
 function createRoom(tries=0){
+  renderConnecting('داریم اتاق می‌سازیم…');
   roomCode=String(Math.floor(1000+Math.random()*9000));
   isHost=true;me.id='host-'+randId();
   let claimed=false;
-  mq=new Mqtt(brokerUrl(),'mk-'+me.id,
+  mq=new MqttMulti(brokerUrls(),'mk-'+me.id,
     {topic:topic(roomCode,'host-gone'),payload:'{}'},
     (t,payload)=>{
       if(t===topic(roomCode,'alive')&&!claimed){
@@ -199,16 +262,24 @@ function createRoom(tries=0){
         const beat=()=>mq&&mq.pub(topic(roomCode,'alive'),'1');
         beat();aliveTimer=setInterval(beat,4000);
         render();
-      },1600);
+      },2500);
     },
-    ()=>{if(S&&claimed){errMsg='اتصالت قطع شد.';S=null;cleanup();renderHome()}});
+    ()=>{
+      if(claimed&&S){errMsg='اتصالت قطع شد.';S=null;cleanup();renderHome()}
+      else if(!claimed){errMsg='به سرور بازی وصل نشدیم. اینترنتت رو چک کن و دوباره «ساخت اتاق» رو بزن.';cleanup();renderHome()}
+    });
+  clearTimeout(connTimer);
+  connTimer=setTimeout(()=>{if(!claimed){errMsg='وصل شدن طول کشید و نشد. اینترنتت رو چک کن و دوباره «ساخت اتاق» رو بزن.';cleanup();renderHome()}},18000);
 }
 function joinRoom(code){
   if(!/^\d{4}$/.test(code)){errMsg='کد اتاق چهار رقمه.';renderHome();return}
   roomCode=code;isHost=false;me.id='g-'+randId();
+  renderConnecting('داریم وارد اتاق می‌شیم…');
   let joined=false;
-  const timer=setTimeout(()=>{if(!joined){errMsg='اتاقی با این کد پیدا نشد. کد رو چک کن.';cleanup();renderHome()}},9000);
-  mq=new Mqtt(brokerUrl(),'mk-'+me.id,
+  const timer=setTimeout(()=>{if(!joined){
+    errMsg=(mq&&mq.openedCount>0)?'اتاقی با این کد پیدا نشد. کد رو چک کن و دوباره بزن.':'به سرور بازی وصل نشدیم. اینترنتت رو چک کن و دوباره بزن.';
+    cleanup();renderHome()}},18000);
+  mq=new MqttMulti(brokerUrls(),'mk-'+me.id,
     {topic:topic(code,'in'),payload:JSON.stringify({t:'leave',from:me.id})},
     (t,payload)=>{
       if(t===topic(code,'alive')){lastAlive=Date.now();return}
@@ -232,10 +303,10 @@ function joinRoom(code){
         }
       },3000);
     },
-    ()=>{if(!joined){clearTimeout(timer);errMsg='وصل نشد. اینترنتت رو چک کن و دوباره بزن.';cleanup();renderHome()}});
+    ()=>{if(!joined){clearTimeout(timer);errMsg='به سرور بازی وصل نشدیم. اینترنتت رو چک کن و دوباره بزن.';cleanup();renderHome()}});
 }
 function cleanup(){
-  clearInterval(aliveTimer);clearTimeout(claimTimer);
+  clearInterval(aliveTimer);clearTimeout(claimTimer);clearTimeout(connTimer);
   if(mq)mq.close();
   mq=null;isHost=false;
 }
