@@ -1,6 +1,6 @@
-// آدرس بک‌اند فقط همین‌جا تنظیم می‌شود. بعد از ثبت‌نام MonsterASP و فعال شدن HTTPS،
-// زیردامنه‌ای که پنل می‌دهد را جای این آدرس بگذار (docs/DEPLOY.md).
-export const BACKEND_URL = 'https://REPLACE-ME.runasp.net';
+// آدرس بک‌اند فقط همین‌جا تنظیم می‌شود (docs/DEPLOY.md).
+// بک‌اند روی MonsterASP بالاست؛ HTTPS منتظر تیکت پشتیبانی 14000 است.
+export const BACKEND_URL = 'https://mimesh-kon.runasp.net';
 
 // برای تست محلی: ?backend=http://127.0.0.1:5080
 // وقتی فرانت روی localhost سرو می‌شود، پیش‌فرض بک‌اند محلی است.
