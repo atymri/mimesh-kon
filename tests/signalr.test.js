@@ -11,6 +11,15 @@ test('آدرس بک‌اند: پارامتر تست، محلی و تولیدی �
   assert.equal(backendUrl('', 'localhost'), 'http://127.0.0.1:5080');
   assert.equal(backendUrl('', '127.0.0.1'), 'http://127.0.0.1:5080');
   assert.equal(backendUrl('', 'atymri.github.io'), BACKEND_URL);
+  // فرانت هم‌مبدأ با بک‌اند: همان origin، حتی روی HTTP تا قبل از فعال شدن HTTPS
+  assert.equal(
+    backendUrl('', 'mimesh-kon.runasp.net', 'http://mimesh-kon.runasp.net'),
+    'http://mimesh-kon.runasp.net',
+  );
+  assert.equal(
+    backendUrl('', 'mimesh-kon.runasp.net', 'https://mimesh-kon.runasp.net'),
+    'https://mimesh-kon.runasp.net',
+  );
 });
 
 test('پروتکل SignalR: پیام‌ها با جداکنندهٔ رکورد رفت‌وبرگشت می‌کنند', () => {

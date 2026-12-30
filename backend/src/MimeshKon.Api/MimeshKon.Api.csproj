@@ -17,4 +17,12 @@
     <Content Update="web.config" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- فرانت ریشهٔ ریپو داخل خروجی publish زیر wwwroot می‌رود تا از همان بک‌اند
+       سرو شود (هم‌مبدأ؛ روی HTTP هم کار می‌کند و به GitHub Pages وابسته نیست). -->
+  <ItemGroup>
+    <Content Include="..\..\..\index.html" Link="wwwroot\index.html" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\..\src\**\*" Link="wwwroot\src\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\..\assets\**\*" Link="wwwroot\assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

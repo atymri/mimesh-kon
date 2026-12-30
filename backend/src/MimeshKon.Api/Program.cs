@@ -32,9 +32,13 @@ var app = builder.Build();
 
 app.UseCors("frontend");
 
+// فرانت از همین بک‌اند سرو می‌شود (wwwroot داخل خروجی publish) تا هم‌مبدأ باشد
+// و بدون انتظار برای HTTPS یا GitHub Pages، روی HTTP هم ساخت اتاق کار کند.
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
 // برای بیدار کردن سرور خوابیده و چک سلامت دیپلوی؛ فرانت قبل از وصل شدن همین را می‌زند.
 app.MapGet("/health", () => Results.Ok(new { ok = true, service = "mimesh-kon" }));
-app.MapGet("/", () => Results.Ok(new { ok = true, service = "mimesh-kon", phase = 1 }));
 
 app.MapHub<RoomHub>("/hubs/room");
 

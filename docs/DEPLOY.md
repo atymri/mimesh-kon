@@ -1,6 +1,6 @@
 # دیپلوی بک‌اند «میمش کن»
 
-انتخاب اول MonsterASP.NET است؛ دلیل و محدودیت‌ها در `docs/PLAN.md`. ثبت‌نام با ایمیل و موبایل امیرمهدی و تیکت فعال‌سازی HTTPS قدم دستی خود اوست و در PLAN دقیق نوشته شده. تا وقتی آن قدم‌ها انجام نشده بک‌اند زنده نیست.
+انتخاب اول MonsterASP.NET است؛ دلیل و محدودیت‌ها در `docs/PLAN.md`. بک‌اند روی `mimesh-kon.runasp.net` زنده است و فرانت هم از همان بک‌اند سرو می‌شود (هم‌مبدأ)، پس لینک تست همین حالا روی HTTP کار می‌کند و به GitHub Pages وابسته نیست. HTTPS منتظر تیکت پشتیبانی 14000 است.
 
 ## ۱. ساخت خروجی publish
 
@@ -11,7 +11,7 @@ dotnet publish backend/src/MimeshKon.Api/MimeshKon.Api.csproj -c Release -o back
 cd backend/artifacts/publish && zip -r ../mimesh-kon-backend.zip . && cd ../../..
 ```
 
-خروجی `backend/artifacts/mimesh-kon-backend.zip` آمادهٔ آپلود است. داخلش `MimeshKon.Api.dll` و `web.config` (برای IIS) و `appsettings.json` هست. این خروجی framework-dependent است، یعنی روی سرور باید .NET 8 نصب باشد که روی MonsterASP هست؛ فایل اجرایی لینوکسی داخلش نیست و لازم هم نیست.
+خروجی `backend/artifacts/mimesh-kon-backend.zip` آمادهٔ آپلود است. داخلش `MimeshKon.Api.dll` و `web.config` (برای IIS) و `appsettings.json` و پوشهٔ `wwwroot` با فرانت بازی (`index.html` و `src/` و `assets/`) هست؛ فرانت از همان بک‌اند سرو می‌شود. این خروجی framework-dependent است، یعنی روی سرور باید .NET 8 نصب باشد که روی MonsterASP هست؛ فایل اجرایی لینوکسی داخلش نیست و لازم هم نیست.
 
 ## ۲. آپلود روی MonsterASP
 
@@ -30,17 +30,11 @@ cd backend/artifacts/publish && zip -r ../mimesh-kon-backend.zip . && cd ../../.
 https://<زیردامنهٔ تو>/health
 ```
 
-باید `{"ok":true,"service":"mimesh-kon"}` ببینی. اگر HTTPS هنوز فعال نشده و آدرس فقط با `http://` باز می‌شود، اول تیکت HTTPS در PLAN را پیگیری کن؛ فرانت روی GitHub Pages با بک‌اند HTTP وصل نمی‌شود (mixed content).
+باید `{"ok":true,"service":"mimesh-kon"}` ببینی. تا وقتی HTTPS فعال نشده، همین چک و خود بازی روی `http://mimesh-kon.runasp.net` کار می‌کند، چون فرانت و بک‌اند هم‌مبدأ هستند و mixed content پیش نمی‌آید.
 
 ## ۴. وصل کردن فرانت
 
-در `src/js/config.js` فقط همان یک خط را عوض کن:
-
-```js
-export const BACKEND_URL = 'https://<زیردامنهٔ تو>';
-```
-
-بعد کامیت و پوش کن تا GitHub Pages نسخهٔ تازه را سرو کند. CORS برای `https://atymri.github.io` از قبل در `appsettings.json` بک‌اند باز است و لازم نیست چیزی روی سرور عوض شود.
+فرانت داخل همان خروجی publish است و از همان دامنه سرو می‌شود؛ `src/js/config.js` روی دامنهٔ `*.runasp.net` خودش همان مبدأ (origin) را به‌عنوان بک‌اند می‌گیرد، چه HTTP باشد چه HTTPS. برای GitHub Pages (وقتی برگشت) همان `BACKEND_URL` در کانفیگ استفاده می‌شود و CORS برای `https://atymri.github.io` از قبل باز است.
 
 ## ۵. تست بعد از دیپلوی
 
