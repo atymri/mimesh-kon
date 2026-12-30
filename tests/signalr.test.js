@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { backendUrl, BACKEND_URL } from '../src/js/config.js';
 import { encodeMessage, decodeMessages, hubHttpUrl, hubWsUrl } from '../src/js/signalr.js';
+import { codeFromQr } from '../src/js/qr-link.js';
+import qrcode from '../src/js/qr-gen.js';
 
 test('آدرس بک‌اند: پارامتر تست، محلی و تولیدی از یک جا', () => {
   assert.equal(
@@ -41,4 +43,15 @@ test('آدرس هاب: https به wss و http به ws تبدیل می‌شود',
     hubWsUrl('http://127.0.0.1:5080', 'abc'),
     'ws://127.0.0.1:5080/hubs/room?id=abc',
   );
+});
+
+test('QR لابی لینک ورود است و اسکنش کد اتاق را می‌دهد', () => {
+  assert.equal(codeFromQr('https://mimesh-kon.runasp.net/?room=4829'), '4829');
+  assert.equal(codeFromQr('4829'), '4829');
+  assert.equal(codeFromQr('https://example.com/?room=abc'), null);
+  assert.equal(codeFromQr('سلام'), null);
+  const qr = qrcode(0, 'M');
+  qr.addData('https://mimesh-kon.runasp.net/?room=4829');
+  qr.make();
+  assert.ok(qr.getModuleCount() >= 21);
 });

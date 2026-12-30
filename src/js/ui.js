@@ -1,6 +1,9 @@
-// رندر صفحه‌ها؛ فقط نمایش و وصل کردن رویدادها به handlerهایی که main می‌دهد.
-import { cardImg, ROUNDS, MAXP, MINP } from './data.js';
+// رندر صفحه‌ها طبق موکاپ تأییدشده؛ فقط نمایش و وصل کردن رویدادها به handlerهای main.
+// متن حداقل است، شمارنده‌ای نیست، هیچ میمی روی دکمه نیست و گالری همهٔ کارت‌ها هم نیست.
+import { cardImg, COLLAGE, ROUNDS, MINP } from './data.js';
+import { avatarDataUri } from './avatar.js';
 import { playerOf } from './game.js';
+import qrcode from './qr-gen.js';
 
 export function fa(n) {
   return String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
@@ -12,49 +15,68 @@ export function esc(s) {
   }[c]));
 }
 
-export function crownSVG() {
-  return `<svg class="crown" viewBox="0 0 120 92" xmlns="http://www.w3.org/2000/svg" aria-label="برنده">
-<path d="M10 78 L4 26 L38 52 L60 10 L82 52 L116 26 L110 78 Z" fill="#c62f24" stroke="#201512" stroke-width="6" stroke-linejoin="round"/>
-<rect x="10" y="74" width="100" height="13" rx="5" fill="#ffc93c" stroke="#201512" stroke-width="5"/>
-<circle cx="60" cy="60" r="8" fill="#fff6df" stroke="#201512" stroke-width="4"/>
-<circle cx="30" cy="66" r="5.5" fill="#fff6df" stroke="#201512" stroke-width="3.5"/>
-<circle cx="90" cy="66" r="5.5" fill="#fff6df" stroke="#201512" stroke-width="3.5"/>
-<circle cx="60" cy="10" r="7" fill="#ffc93c" stroke="#201512" stroke-width="4"/>
-<circle cx="5" cy="24" r="6" fill="#ffc93c" stroke="#201512" stroke-width="4"/>
-<circle cx="115" cy="24" r="6" fill="#ffc93c" stroke="#201512" stroke-width="4"/>
-</svg>`;
+const errHtml = (errMsg) => (errMsg ? `<div class="err">${esc(errMsg)}</div>` : '');
+const avatar = (name, cls = '') => `<img class="${cls}" src="${avatarDataUri(name || 'بازیکن')}" alt="">`;
+
+// QR لینک ورود به همین اتاق؛ اسکنش مستقیم وارد اتاق می‌شود.
+export function qrSvg(url) {
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  const n = qr.getModuleCount();
+  let cells = '';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (qr.isDark(r, c)) cells += `<rect x="${c}" y="${r}" width="1" height="1"/>`;
+    }
+  }
+  return `<svg class="qr" viewBox="-2 -2 ${n + 4} ${n + 4}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR ورود به اتاق"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><g fill="#1d1a16">${cells}</g></svg>`;
 }
 
-export function renderHome(app, { name, errMsg, onCreate, onJoin }) {
+export function renderHome(app, { name, errMsg, mode, onCreate, onJoinMode, onJoin, onScan, onBack }) {
+  const joinBox = mode === 'join' ? `
+    <input id="code" class="code" inputmode="numeric" maxlength="4" placeholder="----" aria-label="کد اتاق">
+    <button class="btn primary" id="join">ورود</button>
+    <button class="btn ghost" id="back">برگرد</button>` : `
+    <button class="btn primary" id="create">ساخت اتاق</button>
+    <button class="btn" id="join-mode">ورود با کد</button>
+    <button class="btn" id="scan">اسکن QR</button>`;
   app.innerHTML = `
-  <h1>میمش کن!</h1>
-  <p class="sub">جمله رو بخون، خنده‌دارترین میم رو رو کن، قاضی برنده رو انتخاب می‌کنه.</p>
-  ${errMsg ? `<div class="err" style="display:block">${esc(errMsg)}</div>` : ''}
-  <div class="card">
-    <label for="name">اسمت چیه؟</label>
-    <input id="name" maxlength="20" value="${esc(name)}" placeholder="مثلاً امیرمهدی">
-    <div class="stack">
-      <button class="primary" id="create">ساخت اتاق</button>
-      <div>
-        <label for="code">کد اتاق دوستت</label>
-        <input id="code" class="code" inputmode="numeric" maxlength="4" placeholder="----">
-        <button id="join">ورود با کد</button>
-      </div>
-    </div>
-    <p class="small center mt">بازی با ${fa(MINP)} تا ${fa(MAXP)} نفره. یک نفر قاضی می‌شه و تا آخر بازی قاضی می‌مونه.</p>
-  </div>`;
-  app.querySelector('#create').onclick = onCreate;
-  app.querySelector('#join').onclick = () => onJoin(app.querySelector('#code').value.trim());
+  <div class="logo">میمش <b>کن!</b></div>
+  <p class="tagline">جمله از قاضی، <mark>میم از تو!</mark></p>
+  <div class="art" aria-hidden="true">
+    ${COLLAGE.map((c, i) => `<figure class="a${i + 1}"><img src="${cardImg(c)}" alt=""></figure>`).join('')}
+  </div>
+  <div class="spacer"></div>
+  ${errHtml(errMsg)}
+  <input id="name" maxlength="20" value="${esc(name)}" placeholder="اسمت چیه؟" aria-label="اسمت چیه؟">
+  ${joinBox}`;
+  const on = (id, fn) => { const el = app.querySelector(id); if (el) el.onclick = fn; };
+  on('#create', onCreate);
+  on('#join-mode', onJoinMode);
+  on('#scan', onScan);
+  on('#back', onBack);
+  on('#join', () => onJoin(app.querySelector('#code').value.trim()));
+  if (mode === 'join') app.querySelector('#code').focus();
+}
+
+export function renderScan(app, { errMsg, onCancel }) {
+  app.innerHTML = `
+  <h1>QR اتاق رو بگیر جلو دوربین</h1>
+  ${errHtml(errMsg)}
+  <video class="scan" id="scan-video" playsinline muted></video>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="scan-cancel">بی‌خیال، برگرد</button>`;
+  app.querySelector('#scan-cancel').onclick = onCancel;
+  return app.querySelector('#scan-video');
 }
 
 export function renderConnecting(app, title, onCancel) {
   app.innerHTML = `
-  <div class="top"><div class="logo">میمش کن!</div></div>
-  <div class="card center">
-    <div class="sentence">${title}</div>
-    <p class="small" id="conn-status">در حال وصل شدن…</p>
-    <button id="conn-cancel">بی‌خیال، برگرد</button>
-  </div>`;
+  <div class="small-logo">میمش <b>کن!</b></div>
+  <p class="status" id="conn-status" style="margin-top:40px">${esc(title)}</p>
+  <div class="spacer"></div>
+  <button class="btn ghost" id="conn-cancel">بی‌خیال، برگرد</button>`;
   app.querySelector('#conn-cancel').onclick = onCancel;
 }
 
@@ -65,71 +87,101 @@ export function connStatus(app, txt) {
 
 // سرور رایگان بعد از بی‌استفاده ماندن می‌خوابد؛ بیدار شدنش را به بازیکن نشان می‌دهیم.
 export function renderWaking(app, onCancel) {
-  renderConnecting(app, 'سرور در حال بیدار شدن…', onCancel);
-  connStatus(app, 'سرور بازی خوابیده بود، داریم بیدارش می‌کنیم. چند ثانیه صبر کن…');
+  renderConnecting(app, 'سرور خوابیده بود، داریم بیدارش می‌کنیم…', onCancel);
 }
 
-export function renderGame(app, { S, me, isHost, selected, errMsg, handlers }) {
-  const myHand = S.myHand || [];
+const playerRow = (p, me, statusHtml) => `
+  <div class="player">${avatar(p.name)}${esc(p.name)}${p.id === me.id ? ' (تو)' : ''}${p.host ? '<span class="role">میزبان</span>' : ''}${statusHtml}</div>`;
+
+export function renderGame(app, { S, me, isHost, selected, errMsg, draft, joinUrl, handlers }) {
   const judge = S.players.find((p) => p.id === S.judgeId);
   const iAmJudge = me.id === S.judgeId;
-  let body = '';
-  const head = `<div class="top"><div class="logo">میمش کن!</div><div class="pill">اتاق ${esc(S.code)}</div></div>${errMsg ? `<div class="err" style="display:block">${esc(errMsg)}</div>` : ''}`;
+  const prompt = `<div class="prompt"><p>${esc(S.sentence)}</p></div>`;
+  let body = errHtml(errMsg);
+
   if (S.phase === 'lobby') {
     const ps = S.players.filter((p) => p.connected);
     const notReady = ps.filter((p) => !p.ready);
-    body = `${head}
-    <p class="hint">این کد رو بده به دوستات تا بیان توی اتاق:</p>
-    <div class="card"><div class="roomcode">${esc(S.code)}</div>
-    ${ps.map((p) => `<div class="player"><div class="avatar">${esc(p.name[0] || '؟')}</div>${esc(p.name)}${p.host ? ' (میزبان)' : ''}${p.id === me.id ? ' (تو)' : ''}<span class="tag ${p.ready ? 'ok' : ''}">${p.ready ? 'آماده' : 'منتظر'}</span></div>`).join('')}
+    body += `
+    <h1>اتاق آماده‌ست!</h1>
+    <div class="qrbox">${qrSvg(joinUrl)}<div class="code">${fa(S.code)}</div></div>
+    <div>${ps.map((p) => playerRow(p, me,
+      `<span class="st ${p.ready ? '' : 'wait'}">${p.ready ? 'آماده ✓' : 'منتظریم…'}</span>`)).join('')}
     </div>
-    <p class="status">${ps.length < MINP
-      ? `${fa(ps.length)} نفر توی اتاقن؛ برای شروع حداقل ${fa(MINP)} نفر لازمه. کد رو بده به دوستات.`
-      : notReady.length
-        ? `منتظر آماده شدن ${notReady.map((p) => esc(p.name)).join('، ')} هستیم؛ باید «آماده‌ام» بزنن.`
-        : 'همه آماده‌ان!'}</p>
-    <div class="stack">
-      ${isHost ? `<button class="primary" id="start">شروع بازی</button>`
-        : `<button class="primary" id="ready">${playerOf(S, me.id) && playerOf(S, me.id).ready ? 'آماده نیستم' : 'آماده‌ام'}</button>`}
-      <button id="leave">ترک اتاق</button>
+    ${ps.length < MINP || notReady.length
+      ? `<p class="status">${ps.length < MINP
+        ? `برای شروع حداقل ${fa(MINP)} نفر لازمه؛ QR رو بده دوستات اسکن کنن.`
+        : `منتظر آماده شدن ${notReady.map((p) => esc(p.name)).join('، ')} هستیم.`}</p>` : ''}
+    <div class="spacer"></div>
+    ${isHost
+      ? `<button class="btn red" id="start">شروع بازی</button>`
+      : `<button class="btn primary" id="ready">${playerOf(S, me.id)?.ready ? 'آماده نیستم' : 'آماده‌ام'}</button>`}
+    <button class="btn ghost" id="leave">ترک اتاق</button>`;
+  } else if (S.phase === 'writing') {
+    body += iAmJudge ? `
+    <h1>جمله‌ت رو بنویس 👑</h1>
+    <textarea id="sentence" maxlength="140" placeholder="یه جملهٔ بامزه بنویس…">${esc(draft || '')}</textarea>
+    <button class="btn primary" id="send-sentence">ثبت جمله</button>`
+      : `
+    <div class="center" style="margin-top:210px">
+      ${avatar(judge ? judge.name : '', 'bigav')}
+      <h1 style="margin-top:20px;padding-left:0">${esc(judge ? judge.name : 'قاضی')} داره جمله<br>می‌نویسه…</h1>
     </div>`;
   } else if (S.phase === 'submit') {
-    const done = Object.keys(S.subs).length;
-    const total = S.players.filter((p) => p.connected && p.id !== S.judgeId).length;
-    body = `${head}
-    <div class="pill center" style="align-self:center">دور ${fa(S.round)} از ${fa(ROUNDS)} · قاضی: ${esc(judge ? judge.name : '')}</div>
-    <div class="card mt"><div class="sentence">${esc(S.sentence)}</div></div>
-    ${iAmJudge ? `<p class="status">تو قاضی‌ای. بازیکن‌ها دارن کارت انتخاب می‌کنن… (${fa(done)} از ${fa(total)})</p>`
-      : S.subs[me.id] != null ? `<p class="status">کارتت رفت. منتظر بقیه‌ایم… (${fa(done)} از ${fa(total)})</p>`
-        : `<p class="status">خنده‌دارترین کارتت رو انتخاب کن (${fa(done)} از ${fa(total)} فرستادن)</p>
-      <div class="grid">${myHand.map((c) => `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}"><img src="${cardImg(c)}" alt="کارت میم"></button>`).join('')}</div>
-      <button class="primary mt" id="send" ${selected == null ? 'disabled' : ''}>همینو بفرست</button>`}`;
+    const sent = S.subs[me.id] != null;
+    if (!iAmJudge && !sent) {
+      body += `${prompt}
+      <div class="hand">${(S.myHand || []).map((c) =>
+        `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" aria-label="کارت میم"><img src="${cardImg(c)}" alt=""></button>`).join('')}
+      </div>
+      <button class="btn primary" id="send" style="margin-top:14px" ${selected == null ? 'disabled' : ''}>فرستادن این کارت</button>`;
+    } else {
+      // صفحهٔ ثابت قاضی بعد از ثبت جمله، و همان نما برای بازیکنی که کارتش را فرستاده.
+      const others = S.players.filter((p) => p.connected && p.id !== S.judgeId);
+      body += `${prompt}
+      <div style="margin-top:30px">${others.map((p) => playerRow(p, me,
+        S.subs[p.id] != null ? '<span class="st">فرستاد ✓</span>' : '<span class="st wait">منتظریم…</span>')).join('')}
+      </div>`;
+    }
   } else if (S.phase === 'judging') {
     const order = S.subOrder || Object.keys(S.subs);
-    body = `${head}
-    <div class="pill center" style="align-self:center">دور ${fa(S.round)} از ${fa(ROUNDS)} · قاضی: ${esc(judge ? judge.name : '')}</div>
-    <div class="card mt"><div class="sentence">${esc(S.sentence)}</div></div>
-    <p class="status">${iAmJudge ? 'کدوم خنده‌دارتره؟ روش بزن.' : 'قاضی داره انتخاب می‌کنه…'}</p>
-    <div class="grid">${order.map((o) => `<button class="meme" data-owner="${o}" ${iAmJudge ? '' : 'disabled'}><img src="${cardImg(S.subs[o])}" alt="کارت میم"></button>`).join('')}</div>`;
+    body += `${prompt}
+    <div class="hand">${order.map((o) => {
+      const owner = playerOf(S, o);
+      const inner = `<img src="${cardImg(S.subs[o])}" alt=""><div class="who">${avatar(owner ? owner.name : '')}${esc(owner ? owner.name : '')}</div>`;
+      return iAmJudge
+        ? `<button class="meme" data-owner="${o}">${inner}</button>`
+        : `<div class="meme">${inner}</div>`;
+    }).join('')}
+    </div>`;
   } else if (S.phase === 'result') {
     const w = playerOf(S, S.winner.owner);
-    body = `${head}
-    <div class="card"><div class="sentence">${esc(S.sentence)}</div></div>
-    <div class="winner">${crownSVG()}<div class="meme"><img src="${cardImg(S.winner.card)}" alt="کارت برنده"></div></div>
-    <p class="status">برندهٔ این دور: ${esc(w ? w.name : '')}</p>
-    <div class="card">${[...S.players].sort((a, b) => b.score - a.score).map((p) => `<div class="rank">${esc(p.name)}${p.id === S.judgeId ? ' (قاضی)' : ''}<span class="score">${fa(p.score)}</span></div>`).join('')}</div>
-    ${(iAmJudge || isHost) ? `<button class="primary mt" id="next">${S.round >= ROUNDS ? 'دیدن نتیجهٔ نهایی' : 'دور بعد'}</button>` : `<p class="status">منتظر دور بعد…</p>`}`;
-  } else if (S.phase === 'ended') {
-    const sorted = [...S.players].sort((a, b) => b.score - a.score);
-    body = `${head}
-    <h1 style="font-size:44px;text-align:center">پایان بازی</h1>
-    ${S.endMsg ? `<p class="status">${esc(S.endMsg)}</p>` : ''}
-    <div class="card">${sorted.map((p, i) => `<div class="rank">${fa(i + 1)}. ${esc(p.name)}${p.id === S.judgeId ? ' (قاضی)' : ''}<span class="score">${fa(p.score)}</span></div>`).join('')}</div>
-    <div class="stack mt">
-      ${isHost ? `<button class="primary" id="again">یه دست دیگه</button>` : `<p class="status">اگه میزبان «یه دست دیگه» بزنه، برمی‌گردیم توی لابی.</p>`}
-      <button id="leave">برگرد خونه</button>
+    body += `
+    <div class="center" style="margin-top:80px">
+      <div class="crown">👑</div>
+      <h1 style="padding-left:0">${esc(w ? w.name : '')} برد!</h1>
+      <div class="meme win"><img src="${cardImg(S.winner.card)}" alt=""></div>
+      <p class="muted">${S.round >= ROUNDS ? 'نتیجهٔ نهایی…' : 'راند بعد…'}</p>
     </div>`;
+  } else if (S.phase === 'ended') {
+    // قاضی در لیست امتیازها نیست؛ فقط بازیکن‌ها رتبه دارند و قاضی جدا معرفی می‌شود.
+    const ranked = S.players.filter((p) => p.id !== S.judgeId)
+      .sort((a, b) => b.score - a.score);
+    const top = ranked.length ? ranked[0].score : 0;
+    const champs = ranked.filter((p) => p.score === top).map((p) => p.name);
+    body += `
+    <h1 class="center" style="margin-top:30px;padding-left:0">${S.endMsg ? esc(S.endMsg)
+      : `${esc(champs.join(' و '))} قهرمان شد! 🏆`}</h1>
+    <div style="margin-top:34px">${ranked.map((p, i) => `
+      <div class="rank ${i === 0 ? 'first' : ''}">${avatar(p.name)}${esc(p.name)}${p.id === me.id ? ' (تو)' : ''}<span class="pts">${fa(p.score)}</span></div>`).join('')}
+    </div>
+    ${judge ? `<div class="judgeNote">${avatar(judge.name)}${esc(judge.name)} قاضی این دست بود</div>` : ''}
+    <div class="spacer"></div>
+    ${isHost ? '<button class="btn primary" id="again">یه دست دیگه</button>'
+      : '<p class="status">اگه میزبان «یه دست دیگه» بزنه، برمی‌گردیم توی لابی.</p>'}
+    <button class="btn" id="leave">برگشت به خانه</button>`;
   }
+
   app.innerHTML = body;
   const on = (id, fn) => { const el = app.querySelector(id); if (el) el.onclick = fn; };
   on('#leave', handlers.leave);
@@ -137,7 +189,13 @@ export function renderGame(app, { S, me, isHost, selected, errMsg, handlers }) {
   on('#start', handlers.start);
   on('#again', handlers.again);
   on('#send', handlers.send);
-  on('#next', () => handlers.intent({ t: 'next' }));
+  on('#send-sentence', handlers.sendSentence);
+  const ta = app.querySelector('#sentence');
+  if (ta) {
+    ta.oninput = () => handlers.draft(ta.value);
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
   app.querySelectorAll('[data-card]').forEach((el) => {
     el.onclick = () => handlers.selectCard(+el.dataset.card);
   });

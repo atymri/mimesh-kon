@@ -132,7 +132,7 @@ public class RoomServiceTests
 
         var started = rooms.StartGame("host");
         Assert.True(started.Ok);
-        Assert.Equal(RoomPhases.Submit, started.State!.Phase);
+        Assert.Equal(RoomPhases.Writing, started.State!.Phase);
     }
 
     [Fact]

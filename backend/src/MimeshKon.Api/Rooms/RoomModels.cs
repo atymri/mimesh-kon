@@ -23,7 +23,6 @@ public sealed class Room
     public int Round { get; set; }
     public string Sentence { get; set; } = "";
     public List<int> Deck { get; set; } = new();
-    public List<int> SentenceDeck { get; set; } = new();
     public Dictionary<string, int> Subs { get; } = new();
     public List<string> SubOrder { get; set; } = new();
     public string? WinnerOwner { get; set; }
@@ -34,6 +33,8 @@ public sealed class Room
 public static class RoomPhases
 {
     public const string Lobby = "lobby";
+    // قاضی دارد جملهٔ راند را می‌نویسد؛ بازیکن‌ها منتظرند.
+    public const string Writing = "writing";
     public const string Submit = "submit";
     public const string Judging = "judging";
     public const string Result = "result";
@@ -41,7 +42,7 @@ public static class RoomPhases
 }
 
 // نمای وضعیت اتاق برای یک بازیکن مشخص؛ هر بازیکن فقط دست خودش را می‌بیند
-// و تا وقتی قاضی انتخاب نکرده، کارت‌های فرستاده‌شده پنهان‌اند (مقدار -۱).
+// و تا مرحلهٔ قضاوت، کارت‌های فرستاده‌شده پنهان‌اند (مقدار -۱)؛ در قضاوت صاحب هر کارت معلوم است.
 public sealed record PlayerDto(string Id, string Name, bool Ready, bool Host, bool Connected, int Score);
 
 public sealed record WinnerDto(string Owner, int Card);

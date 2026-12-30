@@ -22,15 +22,26 @@ public class GameTests
         return rooms;
     }
 
+    // اتاق شروع‌شده‌ای که قاضی جملهٔ راند را هم ثبت کرده است.
+    private static RoomService PlayingRoom()
+    {
+        var rooms = StartedRoom();
+        var written = rooms.SubmitSentence("host", "وقتی ساعت سه صبحه…");
+        Assert.True(written.Ok, written.Error);
+        return rooms;
+    }
+
     [Fact]
-    public void StartGame_PicksFixedJudgeDealsFourCardsAndSentence()
+    public void StartGame_PicksFixedJudgeDealsTenCardsAndWaitsForSentence()
     {
         var rooms = StartedRoom();
         var host = rooms.StateForPlayer("host")!;
-        Assert.Equal(RoomPhases.Submit, host.Phase);
+        Assert.Equal(RoomPhases.Writing, host.Phase);
         Assert.Equal(1, host.Round);
         Assert.Equal("host", host.JudgeId);
-        Assert.NotEqual("", host.Sentence);
+        Assert.Equal("", host.Sentence); // جمله را قاضی خودش می‌نویسد
+        Assert.Equal(10, GameData.HandSize);
+        Assert.True(GameData.CardCount >= 50); // برای ۵ بازیکن با دست ۱۰تایی
         Assert.Empty(host.MyHand); // قاضی کارت بازی نمی‌کند
 
         var g1 = rooms.StateForPlayer("g1")!;
@@ -42,9 +53,31 @@ public class GameTests
     }
 
     [Fact]
-    public void SubmitCard_HidesCardUntilJudgingAndJudgeCannotPlay()
+    public void SubmitSentence_OnlyJudgeAndPlayersWaitUntilThen()
     {
         var rooms = StartedRoom();
+        // تا جمله ثبت نشده کارت فرستاده نمی‌شود.
+        var early = rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
+        Assert.False(early.Ok);
+
+        var notJudge = rooms.SubmitSentence("g1", "جملهٔ من");
+        Assert.False(notJudge.Ok);
+        Assert.Contains("قاضی", notJudge.Error);
+        Assert.False(rooms.SubmitSentence("host", "   ").Ok);
+        Assert.False(rooms.SubmitSentence("host", new string('x', GameData.MaxSentenceLength + 1)).Ok);
+
+        var written = rooms.SubmitSentence("host", "  وقتی ساعت سه صبحه…  ");
+        Assert.True(written.Ok, written.Error);
+        Assert.Equal(RoomPhases.Submit, written.State!.Phase);
+        Assert.Equal("وقتی ساعت سه صبحه…", written.State.Sentence);
+        // دوباره نوشتن در همان راند نمی‌شود.
+        Assert.False(rooms.SubmitSentence("host", "یه جملهٔ دیگه").Ok);
+    }
+
+    [Fact]
+    public void SubmitCard_HidesCardUntilJudgingAndJudgeCannotPlay()
+    {
+        var rooms = PlayingRoom();
         var judgeSubmit = rooms.SubmitCard("host", 0);
         Assert.False(judgeSubmit.Ok);
         Assert.Contains("قاضی", judgeSubmit.Error);
@@ -55,7 +88,7 @@ public class GameTests
         // بقیه فقط می‌بینند سارا فرستاده، نه کدام کارت را.
         var seenByG2 = rooms.StateForPlayer("g2")!;
         Assert.Equal(-1, seenByG2.Subs["g1"]);
-        Assert.Equal(3, rooms.StateForPlayer("g1")!.MyHand.Count);
+        Assert.Equal(9, rooms.StateForPlayer("g1")!.MyHand.Count);
 
         var again = rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
         Assert.False(again.Ok);
@@ -69,9 +102,9 @@ public class GameTests
     }
 
     [Fact]
-    public void PickWinner_OnlyJudgeScoresAndAdvanceRefillsHands()
+    public void PickWinner_OnlyJudgeScoresAndAdvanceDoesNotRefillHands()
     {
-        var rooms = StartedRoom();
+        var rooms = PlayingRoom();
         rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
         rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]);
 
@@ -88,9 +121,11 @@ public class GameTests
         var next = rooms.Advance("host");
         Assert.True(next.Ok);
         Assert.Equal(2, next.State!.Round);
-        Assert.Equal(RoomPhases.Submit, next.State.Phase);
-        Assert.Equal(GameData.HandSize, rooms.StateForPlayer("g1")!.MyHand.Count);
-        Assert.Equal(GameData.HandSize, rooms.StateForPlayer("g2")!.MyHand.Count);
+        // راند بعد با نوشتن جملهٔ قاضی شروع می‌شود و دست پر نمی‌شود.
+        Assert.Equal(RoomPhases.Writing, next.State.Phase);
+        Assert.Equal("", next.State.Sentence);
+        Assert.Equal(9, rooms.StateForPlayer("g1")!.MyHand.Count);
+        Assert.Equal(9, rooms.StateForPlayer("g2")!.MyHand.Count);
     }
 
     [Fact]
@@ -102,6 +137,10 @@ public class GameTests
             var state = rooms.StateForPlayer("host")!;
             Assert.Equal(round, state.Round);
             Assert.Equal("host", state.JudgeId); // قاضی تا آخر بازی ثابت است
+            Assert.Equal(RoomPhases.Writing, state.Phase);
+            // دست از ۱۰ شروع می‌شود و هر راند یکی کمتر است؛ راند ۶ پنج کارت.
+            Assert.Equal(11 - round, rooms.StateForPlayer("g1")!.MyHand.Count);
+            Assert.True(rooms.SubmitSentence("host", $"جملهٔ راند {round}").Ok);
             rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
             rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]);
             Assert.True(rooms.PickWinner("host", round % 2 == 0 ? "g2" : "g1").Ok);
@@ -126,7 +165,7 @@ public class GameTests
     [Fact]
     public void Disconnect_MidSubmitLetsJudgingStartWithoutThem()
     {
-        var rooms = StartedRoom();
+        var rooms = PlayingRoom();
         rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
         rooms.RemovePlayer("g2"); // منتظر رضا بودیم؛ رفت
 

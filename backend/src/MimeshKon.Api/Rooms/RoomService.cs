@@ -131,12 +131,36 @@ public sealed class RoomService
                 p.Hand.Clear();
             }
             room.Deck = Shuffled(Enumerable.Range(0, GameData.CardCount));
-            room.SentenceDeck = Shuffled(Enumerable.Range(0, GameData.Sentences.Length));
             room.Round = 0;
             room.EndMsg = "";
             foreach (var p in connected.Where(p => p.Id != room.JudgeId))
                 p.Hand.AddRange(Draw(room, GameData.HandSize));
             NextRoundLocked(room);
+            room.LastActivityUtc = _now();
+            return Ok(playerId, room);
+        }
+    }
+
+    // قاضی جملهٔ هر راند را خودش می‌نویسد و ثبت می‌کند؛ تا آن لحظه بازیکن‌ها منتظرند
+    // و صفحهٔ قاضی ثابت است: نوشتن، ثبت، بعد انتظار برای کارت‌ها و داوری.
+    public RoomResultDto SubmitSentence(string playerId, string? text)
+    {
+        lock (_gate)
+        {
+            if (!TryGetRoomLocked(playerId, out var room))
+                return RoomResultDto.Fail("اتاق پیدا نشد، برگرد خونه و دوباره وارد شو.");
+            if (room.Phase != RoomPhases.Writing)
+                return RoomResultDto.Fail("الان وقت نوشتن جمله نیست.");
+            if (playerId != room.JudgeId)
+                return RoomResultDto.Fail("فقط قاضی جمله رو می‌نویسه.");
+            var clean = (text ?? "").Trim();
+            if (clean.Length == 0)
+                return RoomResultDto.Fail("اول جمله‌ت رو بنویس.");
+            if (clean.Length > GameData.MaxSentenceLength)
+                return RoomResultDto.Fail($"جمله‌ت خیلی طولانیه؛ حداکثر {GameData.MaxSentenceLength} حرف.");
+
+            room.Sentence = clean;
+            room.Phase = RoomPhases.Submit;
             room.LastActivityUtc = _now();
             return Ok(playerId, room);
         }
@@ -167,7 +191,7 @@ public sealed class RoomService
         }
     }
 
-    // قاضی کارت برنده را از میان کارت‌های ناشناس انتخاب می‌کند؛ صاحبش یک امتیاز می‌گیرد.
+    // قاضی کارت برنده را انتخاب می‌کند؛ صاحب هر کارت معلوم است و برنده یک امتیاز می‌گیرد.
     public RoomResultDto PickWinner(string playerId, string? ownerId)
     {
         lock (_gate)
@@ -211,11 +235,7 @@ public sealed class RoomService
             }
             else
             {
-                foreach (var p in ActivePlayers(room))
-                {
-                    var missing = GameData.HandSize - p.Hand.Count;
-                    if (missing > 0) p.Hand.AddRange(Draw(room, missing));
-                }
+                // دست پر نمی‌شود؛ هر راند یک کارت کمتر می‌ماند (۱۰ تا ۵).
                 NextRoundLocked(room);
             }
             room.LastActivityUtc = _now();
@@ -355,6 +375,7 @@ public sealed class RoomService
         return (code, true);
     }
 
+    // راند تازه با نوشتن جملهٔ قاضی شروع می‌شود؛ بازیکن‌ها تا ثبت جمله منتظرند.
     private void NextRoundLocked(Room room)
     {
         room.Round++;
@@ -362,12 +383,8 @@ public sealed class RoomService
         room.SubOrder = new List<string>();
         room.WinnerOwner = null;
         room.WinnerCard = null;
-        if (room.SentenceDeck.Count == 0)
-            room.SentenceDeck = Shuffled(Enumerable.Range(0, GameData.Sentences.Length));
-        var idx = room.SentenceDeck[^1];
-        room.SentenceDeck.RemoveAt(room.SentenceDeck.Count - 1);
-        room.Sentence = GameData.Sentences[idx];
-        room.Phase = RoomPhases.Submit;
+        room.Sentence = "";
+        room.Phase = RoomPhases.Writing;
     }
 
     private void MaybeJudgingLocked(Room room)
@@ -377,7 +394,7 @@ public sealed class RoomService
         if (act.Count > 0 && act.All(p => room.Subs.ContainsKey(p.Id)))
         {
             room.Phase = RoomPhases.Judging;
-            // ترتیب کارت‌ها برای قاضی به‌هم می‌ریزد تا صاحب کارت معلوم نباشد.
+            // صاحب هر کارت در قضاوت معلوم است؛ ترتیب فقط برای تنوع به‌هم می‌ریزد.
             room.SubOrder = Shuffled(room.Subs.Keys);
         }
     }

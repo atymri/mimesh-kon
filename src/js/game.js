@@ -1,6 +1,6 @@
 // منطق خالص بازی؛ بدون DOM و بدون شبکه، تا با node:test تست شود.
 // وضعیت (state) روی گوشی میزبان مرجع است و مهمان‌ها آینه‌اش را می‌بینند.
-import { CARDS, SENTENCES, ROUNDS, HAND, MAXP, MINP } from './data.js';
+import { CARDS, ROUNDS, HAND, MAXP, MINP } from './data.js';
 
 export function shuffle(a, rand = Math.random) {
   a = [...a];
@@ -15,7 +15,7 @@ export function createLobby(code, host) {
   return {
     phase: 'lobby', code, round: 0, judgeId: null, sentence: '',
     players: [{ id: host.id, name: host.name, ready: true, host: true, score: 0, connected: true }],
-    hands: {}, subs: {}, winner: null, deck: [], sentDeck: [],
+    hands: {}, subs: {}, winner: null, deck: [],
   };
 }
 
@@ -57,8 +57,7 @@ export function viewFor(S, id) {
   v.myHand = S.hands[id] || [];
   delete v.hands;
   delete v.deck;
-  delete v.sentDeck;
-  if (S.phase === 'submit' || S.phase === 'lobby') {
+  if (S.phase === 'submit' || S.phase === 'writing' || S.phase === 'lobby') {
     v.subs = Object.fromEntries(Object.keys(S.subs).map((k) => [k, true]));
   }
   return v;
@@ -80,13 +79,24 @@ function draw(S, n, rand) {
   return out;
 }
 
-export function nextRound(S, rand = Math.random) {
+// راند تازه با نوشتن جملهٔ قاضی شروع می‌شود؛ بازیکن‌ها تا ثبت جمله منتظرند.
+export function nextRound(S) {
   S.round++;
   S.subs = {};
+  S.subOrder = [];
   S.winner = null;
-  if (!S.sentDeck.length) S.sentDeck = shuffle(SENTENCES.map((_, i) => i), rand);
-  S.sentence = SENTENCES[S.sentDeck.pop()];
+  S.sentence = '';
+  S.phase = 'writing';
+}
+
+// قاضی جملهٔ راند را خودش می‌نویسد و ثبت می‌کند.
+export function submitSentence(S, id, text) {
+  if (S.phase !== 'writing' || id !== S.judgeId) return false;
+  const clean = String(text || '').trim();
+  if (!clean || clean.length > 140) return false;
+  S.sentence = clean;
   S.phase = 'submit';
+  return true;
 }
 
 // قاضی یک نفر به‌صورت تصادفی انتخاب می‌شود و تا آخر بازی قاضی می‌ماند.
@@ -96,11 +106,10 @@ export function startGame(S, rand = Math.random) {
   S.judgeId = ps[Math.floor(rand() * ps.length)].id;
   ps.forEach((p) => { p.score = 0; });
   S.deck = shuffle(CARDS.map((_, i) => i), rand);
-  S.sentDeck = shuffle(SENTENCES.map((_, i) => i), rand);
   S.hands = {};
   S.round = 0;
   ps.forEach((p) => { if (p.id !== S.judgeId) S.hands[p.id] = draw(S, HAND, rand); });
-  nextRound(S, rand);
+  nextRound(S);
   return true;
 }
 
@@ -135,10 +144,8 @@ export function pickWinner(S, judgeId, owner) {
 export function advance(S, id, hostId, rand = Math.random) {
   if (S.phase !== 'result' || (id !== S.judgeId && id !== hostId)) return false;
   if (S.round >= ROUNDS) { S.phase = 'ended'; S.endMsg = ''; return true; }
-  activePlayers(S).forEach((p) => {
-    S.hands[p.id] = [...(S.hands[p.id] || []), ...draw(S, HAND - (S.hands[p.id] || []).length, rand)];
-  });
-  nextRound(S, rand);
+  // دست پر نمی‌شود؛ هر راند یک کارت کمتر می‌ماند (۱۰ تا ۵).
+  nextRound(S);
   return true;
 }
 

@@ -36,6 +36,9 @@ public sealed class RoomHub(RoomService rooms) : Hub
 
     public async Task<RoomResultDto> StartGame() => await ActAsync(rooms.StartGame(Context.ConnectionId));
 
+    public async Task<RoomResultDto> SubmitSentence(string text) =>
+        await ActAsync(rooms.SubmitSentence(Context.ConnectionId, text));
+
     public async Task<RoomResultDto> SubmitCard(int card) =>
         await ActAsync(rooms.SubmitCard(Context.ConnectionId, card));
 
