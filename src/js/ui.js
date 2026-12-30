@@ -63,8 +63,14 @@ export function connStatus(app, txt) {
   if (el) el.textContent = txt;
 }
 
+// سرور رایگان بعد از بی‌استفاده ماندن می‌خوابد؛ بیدار شدنش را به بازیکن نشان می‌دهیم.
+export function renderWaking(app, onCancel) {
+  renderConnecting(app, 'سرور در حال بیدار شدن…', onCancel);
+  connStatus(app, 'سرور بازی خوابیده بود، داریم بیدارش می‌کنیم. چند ثانیه صبر کن…');
+}
+
 export function renderGame(app, { S, me, isHost, selected, handlers }) {
-  const myHand = isHost ? (S.hands[me.id] || []) : (S.myHand || []);
+  const myHand = S.myHand || [];
   const judge = S.players.find((p) => p.id === S.judgeId);
   const iAmJudge = me.id === S.judgeId;
   let body = '';
@@ -75,7 +81,7 @@ export function renderGame(app, { S, me, isHost, selected, handlers }) {
     body = `${head}
     <p class="hint">این کد رو بده به دوستات تا بیان توی اتاق:</p>
     <div class="card"><div class="roomcode">${esc(S.code)}</div>
-    ${ps.map((p) => `<div class="player"><div class="avatar">${esc(p.name[0] || '؟')}</div>${esc(p.name)}${p.host ? ' (میزبان)' : ''}<span class="tag ${p.ready ? 'ok' : ''}">${p.ready ? 'آماده' : 'منتظر'}</span></div>`).join('')}
+    ${ps.map((p) => `<div class="player"><div class="avatar">${esc(p.name[0] || '؟')}</div>${esc(p.name)}${p.host ? ' (میزبان)' : ''}${p.id === me.id ? ' (تو)' : ''}<span class="tag ${p.ready ? 'ok' : ''}">${p.ready ? 'آماده' : 'منتظر'}</span></div>`).join('')}
     </div>
     <p class="status">${fa(ps.length)} نفر توی اتاقن. برای شروع حداقل ${fa(MINP)} نفر لازمه و همه باید آماده باشن.</p>
     <div class="stack">
@@ -83,6 +89,15 @@ export function renderGame(app, { S, me, isHost, selected, handlers }) {
         : `<button class="primary" id="ready">${playerOf(S, me.id) && playerOf(S, me.id).ready ? 'آماده نیستم' : 'آماده‌ام'}</button>`}
       <button id="leave">ترک اتاق</button>
     </div>`;
+  } else if (S.phase === 'started') {
+    // فاز ۱: شروع بازی روی سرور ثبت شده؛ دورهای بازی در فاز ۲ روی سرور می‌آیند.
+    body = `${head}
+    <div class="card center">
+      <div class="sentence">بازی شروع شد!</div>
+      <p class="small">اتاق ${esc(S.code)} با ${fa(S.players.filter((p) => p.connected).length)} نفر روی سرور شروع شد. دورهای بازی به‌زودی همین‌جا می‌آیند.</p>
+      ${S.players.map((p) => `<div class="player"><div class="avatar">${esc(p.name[0] || '؟')}</div>${esc(p.name)}${p.host ? ' (میزبان)' : ''}${p.id === me.id ? ' (تو)' : ''}<span class="tag ${p.connected ? 'ok' : ''}">${p.connected ? 'داخل بازی' : 'قطع شده'}</span></div>`).join('')}
+    </div>
+    <div class="stack mt"><button id="leave">ترک اتاق</button></div>`;
   } else if (S.phase === 'submit') {
     const done = Object.keys(S.subs).length;
     const total = S.players.filter((p) => p.connected && p.id !== S.judgeId).length;

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MimeshKon.Api</RootNamespace>
+    <!-- پلن رایگان MonsterASP فقط ۲۵۶ مگابایت رم دارد؛ GC سبک‌تر -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- خروجی publish روی IIS با dotnet اجرا می‌شود؛ فایل اجرایی لینوکسی لازم نیست -->
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- برای IIS روی MonsterASP؛ publish لینوکسی خودش web.config نمی‌سازد -->
+    <Content Update="web.config" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

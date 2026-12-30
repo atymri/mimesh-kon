@@ -1,0 +1,211 @@
+using MimeshKon.Api.Rooms;
+using Xunit;
+
+namespace MimeshKon.Tests;
+
+public class RoomServiceTests
+{
+    private static RoomService ServiceWithCodes(params string[] codes)
+    {
+        var queue = new Queue<string>(codes);
+        return new RoomService(() => queue.Count > 0 ? queue.Dequeue() : "9999");
+    }
+
+    [Fact]
+    public void CreateRoom_GivesFourDigitCodeAndHostIsReady()
+    {
+        var rooms = new RoomService();
+        var result = rooms.CreateRoom("host", "امیرمهدی");
+
+        Assert.True(result.Ok);
+        Assert.Equal("host", result.YouId);
+        Assert.NotNull(result.State);
+        Assert.Matches(@"^\d{4}$", result.State!.Code);
+        var host = Assert.Single(result.State.Players);
+        Assert.True(host.Host);
+        Assert.True(host.Ready);
+        Assert.Equal(RoomPhases.Lobby, result.State.Phase);
+    }
+
+    [Fact]
+    public void CreateRoom_EmptyNameIsPersianError()
+    {
+        var rooms = new RoomService();
+        var result = rooms.CreateRoom("host", "  ");
+        Assert.False(result.Ok);
+        Assert.Contains("اسمت", result.Error);
+    }
+
+    [Fact]
+    public void CreateRoom_CodeCollisionRetries()
+    {
+        var rooms = ServiceWithCodes("1234", "1234", "5678");
+        var first = rooms.CreateRoom("h1", "الف");
+        var second = rooms.CreateRoom("h2", "ب");
+        Assert.Equal("1234", first.State!.Code);
+        Assert.Equal("5678", second.State!.Code);
+    }
+
+    [Fact]
+    public void JoinRoom_WrongCodeIsPersianError()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        var result = rooms.JoinRoom("g1", "0000", "مهمان");
+        Assert.False(result.Ok);
+        Assert.Contains("پیدا نشد", result.Error);
+    }
+
+    [Fact]
+    public void JoinRoom_BadCodeFormatIsPersianError()
+    {
+        var rooms = new RoomService();
+        var result = rooms.JoinRoom("g1", "12", "مهمان");
+        Assert.False(result.Ok);
+        Assert.Contains("چهار رقم", result.Error);
+    }
+
+    [Fact]
+    public void JoinRoom_AddsPlayerNotReadyAndNotHost()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        var result = rooms.JoinRoom("g1", "1234", "سارا");
+
+        Assert.True(result.Ok);
+        Assert.Equal(2, result.State!.Players.Count);
+        var guest = result.State.Players.Single(p => p.Id == "g1");
+        Assert.False(guest.Host);
+        Assert.False(guest.Ready);
+    }
+
+    [Fact]
+    public void JoinRoom_FullRoomIsRejected()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        for (var i = 1; i < RoomService.MaxPlayers; i++)
+            Assert.True(rooms.JoinRoom($"g{i}", "1234", $"بازیکن{i}").Ok);
+
+        var result = rooms.JoinRoom("extra", "1234", "اضافی");
+        Assert.False(result.Ok);
+        Assert.Contains("پره", result.Error);
+    }
+
+    [Fact]
+    public void ToggleReady_FlipsAndReturnsState()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        rooms.JoinRoom("g1", "1234", "سارا");
+
+        var state = rooms.ToggleReady("g1");
+        Assert.True(state!.Players.Single(p => p.Id == "g1").Ready);
+        state = rooms.ToggleReady("g1");
+        Assert.False(state!.Players.Single(p => p.Id == "g1").Ready);
+        Assert.Null(rooms.ToggleReady("nobody"));
+    }
+
+    [Fact]
+    public void StartGame_RequiresHostMinPlayersAndAllReady()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        rooms.JoinRoom("g1", "1234", "سارا");
+
+        var tooFew = rooms.StartGame("host");
+        Assert.False(tooFew.Ok);
+        Assert.Contains("حداقل", tooFew.Error);
+
+        rooms.JoinRoom("g2", "1234", "رضا");
+        var notReady = rooms.StartGame("host");
+        Assert.False(notReady.Ok);
+        Assert.Contains("آماده", notReady.Error);
+
+        rooms.ToggleReady("g1");
+        rooms.ToggleReady("g2");
+        var notHost = rooms.StartGame("g1");
+        Assert.False(notHost.Ok);
+        Assert.Contains("میزبان", notHost.Error);
+
+        var started = rooms.StartGame("host");
+        Assert.True(started.Ok);
+        Assert.Equal(RoomPhases.Started, started.State!.Phase);
+    }
+
+    [Fact]
+    public void JoinRoom_AfterStartIsRejected()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        rooms.JoinRoom("g1", "1234", "سارا");
+        rooms.JoinRoom("g2", "1234", "رضا");
+        rooms.ToggleReady("g1");
+        rooms.ToggleReady("g2");
+        rooms.StartGame("host");
+
+        var late = rooms.JoinRoom("late", "1234", "دیرآمده");
+        Assert.False(late.Ok);
+        Assert.Contains("شروع شده", late.Error);
+    }
+
+    [Fact]
+    public void RemovePlayer_InLobbyRemovesAndPromotesNextHost()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        rooms.JoinRoom("g1", "1234", "سارا");
+        rooms.JoinRoom("g2", "1234", "رضا");
+
+        var (code, state) = rooms.RemovePlayer("host");
+        Assert.Equal("1234", code);
+        Assert.Equal(2, state!.Players.Count);
+        var newHost = state.Players.Single(p => p.Host);
+        Assert.Equal("g1", newHost.Id);
+        Assert.True(newHost.Ready);
+    }
+
+    [Fact]
+    public void RemovePlayer_LastPlayerDeletesRoom()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        var (code, state) = rooms.RemovePlayer("host");
+        Assert.Equal("1234", code);
+        Assert.Null(state);
+
+        var join = rooms.JoinRoom("g1", "1234", "سارا");
+        Assert.False(join.Ok);
+        Assert.Contains("پیدا نشد", join.Error);
+    }
+
+    [Fact]
+    public void RemovePlayer_AfterStartKeepsPlayerMarkedDisconnected()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", "میزبان");
+        rooms.JoinRoom("g1", "1234", "سارا");
+        rooms.JoinRoom("g2", "1234", "رضا");
+        rooms.ToggleReady("g1");
+        rooms.ToggleReady("g2");
+        rooms.StartGame("host");
+
+        var (_, state) = rooms.RemovePlayer("g1");
+        var dropped = state!.Players.Single(p => p.Id == "g1");
+        Assert.False(dropped.Connected);
+        Assert.Equal(3, state.Players.Count);
+    }
+
+    [Fact]
+    public void CreateRoom_WhileInAnotherRoomLeavesOldRoom()
+    {
+        var rooms = ServiceWithCodes("1111", "2222");
+        rooms.CreateRoom("host", "میزبان");
+        rooms.JoinRoom("g1", "1111", "سارا");
+
+        var moved = rooms.CreateRoom("g1", "سارا");
+        Assert.Equal("2222", moved.State!.Code);
+        var oldRoom = rooms.StateForPlayer("host");
+        Assert.Single(oldRoom!.Players);
+    }
+}
