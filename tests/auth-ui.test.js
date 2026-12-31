@@ -98,3 +98,9 @@ test('کارت یک‌اندازه ۴:۳ و انیمیشن‌ها با reduced-m
   assert.match(css, /@keyframes meme-pop/);
   assert.match(css, /prefers-reduced-motion:reduce/);
 });
+
+test('جملهٔ قاضی در انتخاب کارت و انتظار انتخاب قاضی یک اندازهٔ استاندارد است', () => {
+  const css = readFileSync(new URL('../src/css/main.css', import.meta.url), 'utf8');
+  assert.match(css, /\.prompt p\{font-size:28px;line-height:1\.4\}/);
+  assert.doesNotMatch(css, /\.bigPrompt p\{font-size:/);
+});
