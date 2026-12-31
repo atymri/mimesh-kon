@@ -128,8 +128,15 @@ public class QuickTests
         Assert.Null(rooms.StateForPlayer("me"));
         Assert.False(rooms.IsQuickRoom("7777"));
 
-        Assert.True(QuickData.Sentences.Length >= 50);
+        Assert.True(QuickData.Sentences.Length >= 120);
         Assert.Equal(QuickData.Sentences.Length, QuickData.Sentences.Distinct().Count());
+        Assert.All(QuickData.Sentences, sentence =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(sentence));
+            Assert.Equal(sentence.Trim(), sentence);
+            Assert.DoesNotContain("  ", sentence);
+            Assert.True(sentence.Length <= GameData.MaxSentenceLength);
+        });
         Assert.True(QuickData.Personas.Length >= 25);
     }
 [Fact]

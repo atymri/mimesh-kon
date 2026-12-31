@@ -433,9 +433,13 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
     const ranked = [...S.players].sort((a, b) => b.score - a.score);
     const top = ranked.length ? ranked[0].score : 0;
     const champs = ranked.filter((p) => p.score === top).map((p) => p.name);
+    const champNames = champs.length > 2
+      ? `${champs.slice(0, -1).join('، ')} و ${champs[champs.length - 1]}`
+      : champs.join(' و ');
+    const champVerb = champs.length > 1 ? 'قهرمان شدن' : 'قهرمان شد';
     body += `
     <div class="mid"><h1 class="center">${S.endMsg ? esc(S.endMsg)
-      : `${esc(champs.join(' و '))} قهرمان شد! 🏆`}</h1>
+      : `${esc(champNames)} ${champVerb}! 🏆`}</h1>
     <div style="margin-top:var(--s8)">${ranked.map((p, i) => `
       <div class="rank ${i === 0 ? 'first' : ''}">${avatarHtml(p.avatarUrl)}${esc(p.name)}${p.id === me.id ? ' (تو)' : ''}<span class="pts">${fa(p.score)}</span></div>`).join('')}
     </div>

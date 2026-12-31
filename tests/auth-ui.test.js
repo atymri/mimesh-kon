@@ -230,6 +230,22 @@ test('رتبه‌بندی نهایی همه را نشان می‌دهد، قاض
   assert.match(app.innerHTML, /سارا قهرمان شد/);
   assert.match(app.innerHTML, /رضا/);
   assert.doesNotMatch(app.innerHTML, /قاضی این دست بود/);
+
+  // دو قهرمان یا بیشتر فعل جمع می‌گیرند.
+  players[0].score = 3;
+  renderGame(app, {
+    S: { phase: 'ended', code: '7777', quick: false, judgeId: '3', round: 6, sentence: '', players, submitted: [], judgingCards: [], myHand: [], endMsg: '' },
+    me: { id: '1' }, isHost: true, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.match(app.innerHTML, /امیرمهدی و سارا قهرمان شدن/);
+  assert.doesNotMatch(app.innerHTML, /قهرمان شد!/);
+
+  players[2].score = 3;
+  renderGame(app, {
+    S: { phase: 'ended', code: '7777', quick: false, judgeId: '3', round: 6, sentence: '', players, submitted: [], judgingCards: [], myHand: [], endMsg: '' },
+    me: { id: '1' }, isHost: true, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.match(app.innerHTML, /امیرمهدی، سارا و رضا قهرمان شدن/);
 });
 
 test('دست دو ستون جدا دارد و فقط عمودی با نوار کناری اسکرول می‌شود', () => {
