@@ -5,6 +5,7 @@ import { cardImg, COLLAGE, ROUNDS, MINP } from './data.js';
 import { PROFILE_MEMES } from './auth.js';
 import { playerOf } from './game.js';
 import qrcode from './qr-gen.js';
+import { backendUrl } from './config.js';
 
 export function fa(n) {
   return String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
@@ -20,8 +21,16 @@ const PH = '<span class="ph"><svg viewBox="0 0 24 24" fill="currentColor"><circl
 const EYE = '<svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 3.7M6.6 6.9A16.9 16.9 0 0 0 2 12s3.5 7 10 7c1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 const CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
 
+// سرور مسیر عکس را مطلق می‌دهد (/assets/... یا /api/users/.../avatar)؛
+// روی GitHub Pages این مسیر به دامنهٔ اشتباه می‌رود، پس همیشه از دامنهٔ بک‌اند خوانده می‌شود.
+export function resolveAvatar(url) {
+  if (!url) return null;
+  return url.startsWith('/') ? backendUrl() + url : url;
+}
+
 export function avatarHtml(url, cls = '') {
-  return url ? `<img class="${cls}" src="${esc(url)}" alt="">` : PH.replace('class="ph"', `class="ph ${cls}"`);
+  const src = resolveAvatar(url);
+  return src ? `<img class="${cls}" src="${esc(src)}" alt="">` : PH.replace('class="ph"', `class="ph ${cls}"`);
 }
 
 const errBox = (errMsg) => (errMsg ? `<div class="errbox">${esc(errMsg)}</div>` : '');
@@ -53,7 +62,7 @@ const collage = (small = false) => `
 
 // QR لینک ورود به همین اتاق؛ اسکنش مستقیم وارد اتاق می‌شود.
 export function qrSvg(url) {
-  const qr = qrcode(0, 'M');
+  const qr = qrcode(0, 'L');
   qr.addData(url);
   qr.make();
   const n = qr.getModuleCount();
@@ -63,7 +72,7 @@ export function qrSvg(url) {
       if (qr.isDark(r, c)) cells += `<rect x="${c}" y="${r}" width="1" height="1"/>`;
     }
   }
-  return `<svg class="qr" viewBox="-2 -2 ${n + 4} ${n + 4}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR ورود به اتاق"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><g fill="#1d1a16">${cells}</g></svg>`;
+  return `<svg class="qr" viewBox="-4 -4 ${n + 8} ${n + 8}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR ورود به اتاق"><rect x="-4" y="-4" width="${n + 8}" height="${n + 8}" fill="#fff"/><g fill="#1d1a16">${cells}</g></svg>`;
 }
 
 // خانهٔ بدون ورود: بدون فیلد اسم، بدون اسکرول، فقط ساخت اکانت و ورود.
@@ -104,7 +113,7 @@ export function renderHomeIn(app, { user, errMsg, onCreate, onJoin, onScan, onPr
 
 // انتخاب عکس پروفایل: آپلود خود کاربر یا یکی از ۱۰ میم، یا پیش‌فرض ساده.
 function photoPicker(state) {
-  const preview = state.avatarPreview
+  const preview = resolveAvatar(state.avatarPreview)
     || (state.avatarMeme ? `assets/profile/${state.avatarMeme}.jpg` : null);
   return `
   <div class="photoCenter">
@@ -205,8 +214,7 @@ export function renderScan(app, { errMsg, onJoin, onBack }) {
   app.innerHTML = `
   <h1 style="margin-top:var(--s5)">QR اتاق رو اسکن کن</h1>
   <div class="scanFrame" id="scan-frame">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM21 14v.01M14 21v.01M18 18h3v3h-3z"/></svg>
-    <video id="scan-video" playsinline muted hidden></video>
+    <video id="scan-video" playsinline muted autoplay></video>
   </div>
   ${errMsg ? `<p class="hint error center">${esc(errMsg)}</p>`
     : '<p class="muted center">دوربین رو بگیر روی QR لابی.</p>'}
@@ -301,7 +309,8 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   const judge = S.players.find((p) => p.id === S.judgeId);
   const iAmJudge = me.id === S.judgeId;
   const prompt = `<div class="prompt"><p>${esc(S.sentence)}</p></div>`;
-  let body = errBox(errMsg);
+  // در لابی دلیل شروع‌نشدن همان متن بالای دکمه است؛ بنر خطای بالای صفحه تکرارش نمی‌کند.
+  let body = S.phase === 'lobby' ? '' : errBox(errMsg);
 
   if (S.phase === 'lobby') {
     const ps = S.players.filter((p) => p.connected);

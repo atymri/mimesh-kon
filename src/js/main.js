@@ -240,7 +240,11 @@ async function startScan() {
   }
   try {
     scanStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment' }, audio: false,
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 }, height: { ideal: 1080 },
+      },
+      audio: false,
     });
   } catch (e) {
     renderScan(app, {
@@ -250,36 +254,44 @@ async function startScan() {
     });
     return;
   }
-  video.hidden = false;
+  const track = scanStream.getVideoTracks()[0];
+  // فوکوس پیوسته اگر گوشی بدهد؛ نداد هم اسکن ادامه دارد.
+  track?.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
   video.srcObject = scanStream;
   await video.play().catch(() => {});
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const detector = 'BarcodeDetector' in window
-    ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+  let detector = null;
+  try {
+    if ('BarcodeDetector' in window) detector = new BarcodeDetector({ formats: ['qr_code'] });
+  } catch (e) { detector = null; }
+  // هر فریم با jsQR خوانده می‌شود و BarcodeDetector هم هم‌زمان تلاش می‌کند؛
+  // قبلاً اگر BarcodeDetector بود jsQR اصلاً اجرا نمی‌شد و روی بعضی گوشی‌ها هیچ‌وقت خوانده نمی‌شد.
   const tick = async () => {
     if (!scanStream) return;
+    let text = null;
     try {
-      let text = null;
-      if (detector) {
-        const codes = await detector.detect(video);
-        if (codes.length) text = codes[0].rawValue;
-      } else if (video.videoWidth) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        ctx.drawImage(video, 0, 0);
-        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const found = jsQR(img.data, img.width, img.height);
+      if (video.videoWidth) {
+        const w = Math.min(video.videoWidth, 960);
+        const h = Math.round(video.videoHeight * w / video.videoWidth);
+        canvas.width = w; canvas.height = h;
+        ctx.drawImage(video, 0, 0, w, h);
+        const img = ctx.getImageData(0, 0, w, h);
+        const found = jsQR(img.data, w, h, { inversionAttempts: 'dontInvert' });
         if (found) text = found.data;
       }
-      if (text) {
-        const code = codeFromQr(text);
-        if (code) { stopScan(); joinWithCode(code); return; }
+      if (!text && detector) {
+        const codes = await detector.detect(video).catch(() => []);
+        if (codes.length) text = codes[0].rawValue;
       }
     } catch (e) { /* فریم بعدی */ }
-    requestAnimationFrame(tick);
+    if (text) {
+      const code = codeFromQr(text);
+      if (code) { stopScan(); joinWithCode(code); return; }
+    }
+    if (scanStream) setTimeout(tick, 60);
   };
-  requestAnimationFrame(tick);
+  tick();
 }
 
 function stopScan() {
@@ -312,7 +324,9 @@ function render() {
   if (!S) { home(); return; }
   renderGame(app, {
     S, me, isHost: isHost(), selected, judgePick, errMsg, draft,
-    joinUrl: `${location.origin}${location.pathname}?room=${S.code}`,
+    // لینک کوتاه‌تر = QR خلوت‌تر و خواندن سریع‌تر؛ روی لوکال همان مبدأ تست می‌ماند.
+    joinUrl: `${/localhost|127\.0\.0\.1/.test(location.hostname)
+      ? location.origin + location.pathname : 'https://mimesh-kon.runasp.net/'}?room=${S.code}`,
     handlers: {
       leave,
       draft: (v) => { draft = v; },
