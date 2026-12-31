@@ -73,6 +73,13 @@ public sealed class TokenService(IConfiguration config, IWebHostEnvironment env,
 
     public async Task<string> CreateRefreshTokenAsync(AppUser user)
     {
+        // پاک‌سازی: توکن‌های منقضی و باطل‌شدهٔ قدیمی همین کاربر انباشته نمی‌شوند.
+        var cutoff = DateTimeOffset.UtcNow.AddDays(-7);
+        await db.RefreshTokens
+            .Where(t => t.UserId == user.Id
+                && (t.ExpiresUtc < DateTimeOffset.UtcNow
+                    || (t.RevokedUtc != null && t.RevokedUtc < cutoff)))
+            .ExecuteDeleteAsync();
         var raw = Base64Url(RandomNumberGenerator.GetBytes(48));
         db.RefreshTokens.Add(new RefreshToken
         {
@@ -93,6 +100,8 @@ public sealed class TokenService(IConfiguration config, IWebHostEnvironment env,
         var hash = Hash(raw);
         var stored = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash);
         if (stored is null) return (null, null);
+        // توکن منقضی‌شده حتی اگر باطل هم شده باشد، نشانهٔ دزدی نیست.
+        if (stored.ExpiresUtc < DateTimeOffset.UtcNow) return (null, null);
         if (stored.RevokedUtc is not null)
         {
             // دو رفرش هم‌زمان (دو تب) توکن قبلی را دوبار می‌فرستند؛ در پنجرهٔ کوتاه
@@ -106,11 +115,18 @@ public sealed class TokenService(IConfiguration config, IWebHostEnvironment env,
                 return (null, null);
             }
         }
-        if (stored.ExpiresUtc < DateTimeOffset.UtcNow) return (null, null);
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == stored.UserId);
         if (user is null) return (null, null);
-        stored.RevokedUtc ??= DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync();
+        if (stored.RevokedUtc is null)
+        {
+            // ابطال اتمیک: از دو رفرش هم‌زمان فقط یکی برنده می‌شود؛ بازنده مسیر
+            // پنجرهٔ کوتاه بالا را می‌رود و نشست تازه‌ای از هیچ ساخته نمی‌شود.
+            var now = DateTimeOffset.UtcNow;
+            var won = await db.RefreshTokens
+                .Where(t => t.TokenHash == hash && t.RevokedUtc == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedUtc, now));
+            if (won == 0) return (user, await CreateRefreshTokenAsync(user));
+        }
         return (user, await CreateRefreshTokenAsync(user));
     }
 

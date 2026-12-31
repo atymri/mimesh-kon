@@ -40,15 +40,16 @@ public sealed class QuickDirector(RoomService rooms, IHubContext<RoomHub> hub)
                 // قدم بعدی نباید با تأخیر وضعیت قبلی اجرا شود؛ از اول با وضعیت تازه می‌سنجیم.
                 // همین جلوی ردشدن نتیجه وقتی کاربر قاضی است را می‌گیرد.
                 if (rooms.QuickSnapshot(code) != before) continue;
-                if (rooms.QuickStep(code))
+                if (rooms.QuickStep(code, before))
                     await BroadcastAsync(code);
                 else if (phase == RoomPhases.Result)
                     await Task.Delay(400);
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // حلقهٔ یک اتاق نباید کل سرور را بخواباند؛ اتاق با رفتن کاربر پاک می‌شود.
+            // حلقهٔ یک اتاق نباید کل سرور را بخواباند؛ ولی خطا هم بی‌صدا گم نمی‌شود.
+            Console.Error.WriteLine($"QuickDirector {code}: {ex.Message}");
         }
         finally
         {

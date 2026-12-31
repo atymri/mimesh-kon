@@ -36,7 +36,7 @@ public class QuickTests
         Assert.All(others, p => Assert.Matches(new Regex("^[A-Za-z0-9._]+$"), p.Username));
         Assert.Contains(others, p => p.Username.Any(char.IsDigit));
         Assert.Contains(others, p => p.Username.Any(char.IsUpper));
-        Assert.All(others, p => Assert.False(string.IsNullOrWhiteSpace(p.AvatarUrl)));
+        Assert.All(others, p => Assert.True(p.AvatarUrl is null || p.AvatarUrl.StartsWith("/assets/profile/")));
         Assert.Equal(others.Count, others.Select(p => p.Username).Distinct().Count());
         // اتاق سریع با کد قابل ورود نیست.
         Assert.False(rooms.JoinRoom("x", "7777", new PlayerIdentity("x-user", "x", "x", null)).Ok);
@@ -172,5 +172,20 @@ public class QuickTests
         seqs.Add(rooms.StateForPlayer("me")!.Seq);
         Assert.Equal(seqs.OrderBy(x => x), seqs);
         Assert.Equal(seqs.Count, seqs.Distinct().Count());
+    }
+    [Fact]
+    public void QuickPlay_BotsLookLikeHumansInPayload()
+    {
+        var rooms = new RoomService(() => "7777", nextInt: max => 0);
+        rooms.QuickPlay("me", Me());
+        for (var i = 0; i < 6; i++) rooms.QuickStep("7777");
+        var state = rooms.StateForPlayer("me")!;
+        foreach (var bot in state.Players.Where(p => p.Id != "me"))
+        {
+            // شناسه هم‌قالب شناسهٔ اتصال است و عکس فقط از میم‌های پروفایل یا هیچ.
+            Assert.Matches("^[A-Za-z0-9_-]{22}$", bot.Id);
+            Assert.True(bot.AvatarUrl is null
+                || bot.AvatarUrl.StartsWith("/assets/profile/"));
+        }
     }
 }

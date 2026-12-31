@@ -36,7 +36,7 @@ public class RoomServiceTests
             new PlayerIdentity("u1", "امیرمهدی", "amir.mahdi", "/assets/profile/monkey-puppet.jpg"));
         Assert.True(result.Ok, result.Error);
         var me = result.State!.Players.Single();
-        Assert.Equal("u1", me.UserId);
+        Assert.Equal("host", me.Id);
         Assert.Equal("amir.mahdi", me.Username);
         Assert.Equal("/assets/profile/monkey-puppet.jpg", me.AvatarUrl);
     }
@@ -244,5 +244,28 @@ public class RoomServiceTests
         Assert.Contains("یه دقیقه صبر کن", blocked.Error);
         // اتصال دیگری با کد درست هنوز وارد می‌شود.
         Assert.True(rooms.JoinRoom("guest", "1234", Id("guest", "مهمان")).Ok);
+    }
+    [Fact]
+    public void SameAccount_CannotHoldManyRoomsAtOnce()
+    {
+        var rooms = ServiceWithCodes("1111", "2222", "3333");
+        rooms.CreateRoom("conn1", Id("same", "الف"));
+        rooms.CreateRoom("conn2", Id("same", "الف"));
+        // اتاق اول با ورود دوم همان حساب از بین رفته است.
+        Assert.Null(rooms.StateForPlayer("conn1"));
+        Assert.Single(rooms.CodesOfUser("same-user"));
+    }
+
+    [Fact]
+    public void JoinRoom_FromAnotherRoomLeavesNoGhost()
+    {
+        var rooms = ServiceWithCodes("1111", "2222");
+        rooms.CreateRoom("host1", Id("host1", "میزبان۱"));
+        rooms.JoinRoom("g1", "1111", Id("g1", "سارا"));
+        rooms.CreateRoom("host2", Id("host2", "میزبان۲"));
+        var joined = rooms.JoinRoom("g1-new", "2222", Id("g1", "سارا"));
+        Assert.True(joined.Ok, joined.Error);
+        var oldRoom = rooms.StateForPlayer("host1");
+        Assert.Single(oldRoom!.Players);
     }
 }

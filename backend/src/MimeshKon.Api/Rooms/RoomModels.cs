@@ -64,7 +64,7 @@ public static class RoomPhases
 // نمای وضعیت اتاق برای یک بازیکن مشخص؛ هر بازیکن فقط دست خودش را می‌بیند.
 // در قضاوت کارت‌ها برای قاضی ناشناس‌اند و صاحبشان اصلاً به او فرستاده نمی‌شود؛
 // بازیکن‌ها صاحب هر کارت را می‌بینند تا بدانند هر کارت را چه کسی فرستاده.
-public sealed record PlayerDto(string Id, string UserId, string Name, string Username,
+public sealed record PlayerDto(string Id, string Name, string Username,
     string? AvatarUrl, bool Ready, bool Host, bool Connected, int Score);
 
 public sealed record WinnerDto(string Owner, int Card);

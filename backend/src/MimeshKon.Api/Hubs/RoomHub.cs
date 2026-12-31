@@ -21,32 +21,39 @@ public sealed class RoomHub(RoomService rooms, QuickDirector quick) : Hub
 
     public async Task<RoomResultDto> CreateRoom()
     {
+        var oldCodes = rooms.CodesOfUser(Identity.UserId);
         var result = rooms.CreateRoom(Context.ConnectionId, Identity);
-        if (result.Ok && result.State is not null)
-            await Groups.AddToGroupAsync(Context.ConnectionId, result.State.Code);
+        await BroadcastOldAsync(oldCodes, result.State?.Code);
         return result;
     }
 
     public async Task<RoomResultDto> QuickPlay()
     {
+        var oldCodes = rooms.CodesOfUser(Identity.UserId);
         var result = rooms.QuickPlay(Context.ConnectionId, Identity);
+        await BroadcastOldAsync(oldCodes, result.State?.Code);
         if (result.Ok && result.State is not null)
-        {
-            await Groups.AddToGroupAsync(Context.ConnectionId, result.State.Code);
             quick.EnsureRunning(result.State.Code);
-        }
         return result;
     }
 
     public async Task<RoomResultDto> JoinRoom(string code)
     {
+        var oldCodes = rooms.CodesOfUser(Identity.UserId);
         var result = rooms.JoinRoom(Context.ConnectionId, code, Identity);
         if (result.Ok && result.State is not null)
         {
-            await Groups.AddToGroupAsync(Context.ConnectionId, result.State.Code);
+            await BroadcastOldAsync(oldCodes, result.State.Code);
             await BroadcastAsync(result.State.Code);
         }
         return result;
+    }
+
+    // اتاق قبلی هم وضعیت تازه می‌گیرد تا فهرست بازیکن‌هایش کهنه نماند.
+    private async Task BroadcastOldAsync(IReadOnlyList<string> oldCodes, string? newCode)
+    {
+        foreach (var code in oldCodes.Where(c => c != newCode))
+            await BroadcastAsync(code);
     }
 
     public async Task ToggleReady()
@@ -80,11 +87,7 @@ public sealed class RoomHub(RoomService rooms, QuickDirector quick) : Hub
     public async Task LeaveRoom()
     {
         var (code, alive) = rooms.RemovePlayer(Context.ConnectionId);
-        if (code is not null)
-        {
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, code);
-            if (alive) await BroadcastAsync(code);
-        }
+        if (code is not null && alive) await BroadcastAsync(code);
     }
 
     public override async Task OnDisconnectedAsync(Exception? exception)
@@ -104,7 +107,8 @@ public sealed class RoomHub(RoomService rooms, QuickDirector quick) : Hub
 
     private async Task BroadcastAsync(string code)
     {
-        foreach (var (playerId, state) in rooms.StatesForRoom(code))
-            await Clients.Client(playerId).SendAsync("RoomUpdated", state);
+        // یک بازیکن کند بقیه را نگه نمی‌دارد؛ نماها شمارهٔ ترتیبی دارند.
+        await Task.WhenAll(rooms.StatesForRoom(code)
+            .Select(x => Clients.Client(x.PlayerId).SendAsync("RoomUpdated", x.State)));
     }
 }

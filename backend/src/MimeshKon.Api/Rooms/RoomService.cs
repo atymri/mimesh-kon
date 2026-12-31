@@ -36,7 +36,7 @@ public sealed class RoomService
 
         lock (_gate)
         {
-            RemovePlayerLocked(playerId);
+            LeaveOtherRoomsLocked(playerId, identity.UserId);
             SweepIdleRoomsLocked();
             if (_roomsByCode.Count >= MaxRooms)
                 return RoomResultDto.Fail("سرور شلوغه، چند دقیقه دیگه دوباره بزن.");
@@ -66,7 +66,7 @@ public sealed class RoomService
     {
         lock (_gate)
         {
-            RemovePlayerLocked(playerId);
+            LeaveOtherRoomsLocked(playerId, identity.UserId);
             SweepIdleRoomsLocked();
             if (_roomsByCode.Count >= MaxRooms)
                 return RoomResultDto.Fail("سرور شلوغه، چند دقیقه دیگه دوباره بزن.");
@@ -96,11 +96,14 @@ public sealed class RoomService
     // یک قدم از بازی سریع: ورود بازیکن، آماده‌شدن، شروع، جمله، کارت، داوری یا راند بعد.
     // تأخیر طبیعی بین قدم‌ها را صدا‌زننده می‌گذارد؛ اینجا فقط خود قدم انجام می‌شود.
     // false یعنی اتاق دیگر نیست یا کاری برای قدم بعدی نیست و حلقه باید بخوابد.
-    public bool QuickStep(string code)
+    public bool QuickStep(string code, string? expectedSnapshot = null)
     {
         lock (_gate)
         {
             if (!_roomsByCode.TryGetValue(code, out var room) || !room.Quick)
+                return false;
+            // اگر بین خواب مدیر و این قدم وضعیت عوض شده، قدم با تأخیر قبلی اجرا نمی‌شود.
+            if (expectedSnapshot is not null && SnapshotLocked(room) != expectedSnapshot)
                 return false;
             var human = room.Players.FirstOrDefault(p => !p.IsBot);
             if (human is null || !human.Connected)
@@ -120,7 +123,8 @@ public sealed class RoomService
                     }
                     return true;
                 case RoomPhases.Lobby:
-                    var notReady = room.Players.FirstOrDefault(p => p.IsBot && !p.Ready);
+                    var waiting = room.Players.Where(p => p.IsBot && !p.Ready).ToList();
+                    var notReady = waiting.Count == 0 ? null : waiting[_nextInt(waiting.Count)];
                     if (notReady is not null)
                     {
                         notReady.Ready = true;
@@ -139,8 +143,9 @@ public sealed class RoomService
                     room.Phase = RoomPhases.Submit;
                     return true;
                 case RoomPhases.Submit:
-                    var bot = room.Players.FirstOrDefault(p => p.IsBot && p.Connected
-                        && p.Id != room.JudgeId && !room.Subs.ContainsKey(p.Id) && p.Hand.Count > 0);
+                    var pending = room.Players.Where(p => p.IsBot && p.Connected
+                        && p.Id != room.JudgeId && !room.Subs.ContainsKey(p.Id) && p.Hand.Count > 0).ToList();
+                    var bot = pending.Count == 0 ? null : pending[_nextInt(pending.Count)];
                     if (bot is null) return false;
                     var card = bot.Hand[_nextInt(bot.Hand.Count)];
                     bot.Hand.Remove(card);
@@ -187,9 +192,7 @@ public sealed class RoomService
         {
             if (!_roomsByCode.TryGetValue(code, out var room) || !room.Quick)
                 return null;
-            return string.Join("|", room.Phase, room.Round, room.Players.Count,
-                room.Players.Count(p => p.Ready), room.Subs.Count,
-                room.Sentence, room.WinnerOwner ?? "");
+            return SnapshotLocked(room);
         }
     }
 
@@ -208,11 +211,12 @@ public sealed class RoomService
             room.QuickPersonas = Shuffled(Enumerable.Range(0, QuickData.Personas.Length));
         var persona = QuickData.Personas[room.QuickPersonas[^1]];
         room.QuickPersonas.RemoveAt(room.QuickPersonas.Count - 1);
-        var id = "q" + Guid.NewGuid().ToString("N");
+        // شناسه هم‌قالب شناسهٔ اتصال آدم‌هاست تا از روی قالبش معلوم نشود.
+        var id = NewConnectionLikeId();
         room.Players.Add(new Player
         {
             Id = id,
-            UserId = id,
+            UserId = Guid.NewGuid().ToString(),
             Name = persona.Name,
             Username = persona.Username,
             AvatarUrl = persona.Avatar,
@@ -271,6 +275,9 @@ public sealed class RoomService
             }
             _joinFails.Remove(playerId);
 
+            // هر حساب فقط در یک اتاق است؛ از اتاق‌های دیگر (حتی با اتصال دیگر) بیرون می‌رود
+            // تا بازیکن شبح در اتاق قبلی نماند و یک حساب صدها اتاق نسازد.
+            LeaveOtherRoomsLocked(playerId, identity.UserId, exceptCode: cleanCode);
             // همان حساب اگر قبلاً در اتاق بوده، به جای خودش برمی‌گردد (وصل شدن دوباره).
             var existing = room.Players.FirstOrDefault(p => p.UserId == identity.UserId);
             if (existing is not null)
@@ -311,7 +318,6 @@ public sealed class RoomService
             if (room.Players.Count(p => p.Connected) >= MaxPlayers)
                 return RoomResultDto.Fail("اتاق پره.");
 
-            RemovePlayerLocked(playerId);
             room.Players.Add(NewPlayer(playerId, identity));
             room.LastActivityUtc = _now();
             _roomCodeByPlayerId[playerId] = cleanCode;
@@ -455,6 +461,10 @@ public sealed class RoomService
             var player = room.Players.FirstOrDefault(p => p.Id == playerId);
             if (player is null || (playerId != room.JudgeId && !player.Host))
                 return RoomResultDto.Fail("فقط قاضی یا میزبان می‌تونه بره دور بعد.");
+            // در بازی سریع نتیجه دست‌کم چهار ثانیه می‌ماند، مثل قدم مدیر پس‌زمینه.
+            if (room.Quick && room.ResultSinceUtc is { } since
+                && _now() - since < TimeSpan.FromSeconds(4))
+                return RoomResultDto.Fail("نتیجه رو ببین، بعد می‌ریم دور بعد.");
 
             if (room.Round >= GameData.Rounds)
             {
@@ -725,7 +735,8 @@ public sealed class RoomService
         foreach (var code in idle)
         {
             foreach (var player in _roomsByCode[code].Players)
-                _roomCodeByPlayerId.Remove(player.Id);
+                if (_roomCodeByPlayerId.TryGetValue(player.Id, out var mapped) && mapped == code)
+                    _roomCodeByPlayerId.Remove(player.Id);
             _roomsByCode.Remove(code);
         }
     }
@@ -745,6 +756,41 @@ public sealed class RoomService
     private RoomResultDto Ok(string playerId, Room room) =>
         new(true, null, playerId, StateOf(room, playerId));
 
+
+    // کد اتاق‌هایی که این حساب الان در آن‌هاست؛ هاب قبل از ورود تازه به آن‌ها پخش می‌کند.
+    public IReadOnlyList<string> CodesOfUser(string userId)
+    {
+        lock (_gate)
+        {
+            return _roomsByCode.Values
+                .Where(r => r.Players.Any(p => p.UserId == userId && !p.IsBot))
+                .Select(r => r.Code).ToList();
+        }
+    }
+
+    private void LeaveOtherRoomsLocked(string playerId, string userId, string? exceptCode = null)
+    {
+        var others = _roomsByCode.Values
+            .Where(r => r.Code != exceptCode)
+            .SelectMany(r => r.Players)
+            .Where(p => p.Id == playerId || (p.UserId == userId && !p.IsBot))
+            .Select(p => p.Id).Distinct().ToList();
+        foreach (var id in others) RemovePlayerLocked(id);
+    }
+
+    private static string SnapshotLocked(Room room) =>
+        string.Join("|", room.Phase, room.Round, room.Players.Count,
+            room.Players.Count(p => p.Ready), room.Subs.Count,
+            room.Sentence, room.WinnerOwner ?? "");
+
+    private static string NewConnectionLikeId()
+    {
+        const string alphabet =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        var bytes = RandomNumberGenerator.GetBytes(22);
+        return new string(bytes.Select(b => alphabet[b % alphabet.Length]).ToArray());
+    }
+
     private static RoomStateDto StateOf(Room room, string forPlayerId)
     {
         // هر نما شمارهٔ تازه می‌گیرد؛ ترتیب ساخت زیر قفل اتاق قطعی است و
@@ -760,7 +806,7 @@ public sealed class RoomService
             room.Code,
             room.Phase,
             room.Players
-                .Select(p => new PlayerDto(p.Id, p.UserId, p.Name, p.Username, p.AvatarUrl,
+                .Select(p => new PlayerDto(p.Id, p.Name, p.Username, p.AvatarUrl,
                     p.Ready, p.Host, p.Connected, p.Score))
                 .ToList(),
             room.JudgeId,

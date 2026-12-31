@@ -18,6 +18,9 @@ if (!string.IsNullOrWhiteSpace(port))
 
 // سقف آپلود عکس پروفایل یک مگابایت است؛ بدنهٔ درخواست کمی بیشتر جا دارد.
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 2 * 1024 * 1024);
+// روی IIS سقف Kestrel اعمال نمی‌شود؛ سقف فرم چندبخشی هم همان دو مگابایت است.
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o =>
+    o.MultipartBodyLengthLimit = 2 * 1024 * 1024);
 
 // دیتابیس SQLite داخل App_Data است: روی هاست رایگان سبک است، به ساخت دیتابیس در پنل
 // نیاز ندارد و فایلش با آپلود زیپ تازه پاک نمی‌شود. مسیر با ConnectionStrings__Default عوض می‌شود.
@@ -119,7 +122,7 @@ builder.Services.AddSignalR(options =>
 
 // مبدأهای مجاز فرانت؛ با Cors__Origins__0 و ... از محیط هم قابل تغییر است.
 var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>()
-    ?? ["https://atymri.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
+    ?? ["https://atymri.github.io"];
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("frontend", policy => policy
@@ -167,10 +170,14 @@ app.UseStaticFiles(new StaticFileOptions
 });
 
 // برای بیدار کردن سرور خوابیده و چک سلامت دیپلوی؛ فرانت قبل از وصل شدن همین را می‌زند.
-app.MapGet("/health", () => Results.Ok(new { ok = true, service = "mimesh-kon" }));
+app.MapGet("/health", async (AppDbContext db) =>
+    await db.Database.CanConnectAsync()
+        ? Results.Ok(new { ok = true, service = "mimesh-kon" })
+        : Results.Json(new { ok = false }, statusCode: 503));
 
 app.MapAuth();
-app.MapHub<RoomHub>("/hubs/room").RequireAuthorization();
+app.MapHub<RoomHub>("/hubs/room", o => o.CloseOnAuthenticationExpiration = true)
+    .RequireAuthorization();
 
 app.Run();
 

@@ -66,6 +66,7 @@ public static partial class AuthEndpoints
     private static async Task<IResult> RegisterAsync(HttpRequest request,
         UserManager<AppUser> users, TokenService tokens)
     {
+        if (!OriginAllowed(request)) return Error("دوباره بزن.");
         if (!request.HasFormContentType)
             return Error("اطلاعات اکانت کامل نیست.");
         var form = await request.ReadFormAsync();
@@ -105,6 +106,8 @@ public static partial class AuthEndpoints
     private static async Task<IResult> LoginAsync(LoginRequest body,
         UserManager<AppUser> users, TokenService tokens, HttpRequest request)
     {
+        if (!OriginAllowed(request))
+            return Error("نام کاربری یا رمز اشتباهه.", "password", 401);
         var username = (body.Username ?? "").Trim();
         var user = username.Length == 0 ? null : await users.FindByNameAsync(username);
         // پیام برای نام کاربری ناموجود و رمز اشتباه یکی است تا معلوم نشود کدام اکانت وجود دارد؛
@@ -175,7 +178,8 @@ public static partial class AuthEndpoints
     }
 
     private static async Task<IResult> ChangePasswordAsync(ChangePasswordRequest body,
-        ClaimsPrincipal principal, UserManager<AppUser> users, TokenService tokens)
+        ClaimsPrincipal principal, UserManager<AppUser> users, TokenService tokens,
+        HttpRequest request)
     {
         var user = await users.GetUserAsync(principal);
         if (user is null) return Error("دوباره وارد شو.", "", 401);
@@ -186,15 +190,25 @@ public static partial class AuthEndpoints
         var changed = await users.ChangePasswordAsync(user,
             body.CurrentPassword ?? "", body.NewPassword!);
         if (!changed.Succeeded)
+        {
+            // حدس رمز فعلی هم مثل ورود ناموفق شمرده می‌شود.
+            await users.AccessFailedAsync(user);
             return Error("رمز فعلی اشتباهه.", "currentPassword", 401);
-        // با عوض شدن رمز، همهٔ نشست‌های دیگر بسته می‌شوند.
+        }
+        await users.ResetAccessFailedCountAsync(user);
+        // با عوض شدن رمز، نشست‌های دیگر بسته می‌شوند و همین نشست کوکی تازه می‌گیرد
+        // تا کاربر بی‌خبر بیرون نیفتد.
         await tokens.RevokeAllForUserAsync(user.Id);
+        SetRefreshCookie(request, await tokens.CreateRefreshTokenAsync(user));
         return Results.Ok(new { ok = true });
     }
 
     private static async Task<IResult> AvatarAsync(string id, AppDbContext db, HttpRequest request)
     {
-        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+        var user = await db.Users.AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => new { u.AvatarData, u.AvatarContentType })
+            .FirstOrDefaultAsync();
         if (user?.AvatarData is null || user.AvatarContentType is null)
             return Results.NotFound();
         // آدرس عکس شمارهٔ نسخه دارد، پس یک هفته کش می‌شود و هر بار از دیتابیس خوانده نمی‌شود.
@@ -287,10 +301,12 @@ public static partial class AuthEndpoints
         var origin = request.Headers.Origin.ToString();
         var crossSite = !string.IsNullOrEmpty(origin)
             && Uri.TryCreate(origin, UriKind.Absolute, out var uri)
-            && !string.Equals(uri.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase);
+            && !string.Equals(uri.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase)
+            && OriginAllowed(request);
+        var local = request.Host.Host is "localhost" or "127.0.0.1";
         return crossSite
             ? (SameSiteMode.None, true)
-            : (SameSiteMode.Strict, request.IsHttps);
+            : (SameSiteMode.Strict, request.IsHttps || !local);
     }
 
     private static void SetRefreshCookie(HttpRequest request, string raw)
