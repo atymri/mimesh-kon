@@ -10,7 +10,7 @@ namespace MimeshKon.Api.Hubs;
 // خطاها به‌صورت نتیجهٔ فارسی برمی‌گردند، نه استثنا، تا فرانت همان را نشان بدهد.
 // وضعیت برای هر بازیکن جدا فرستاده می‌شود، چون دست هرکس فقط برای خودش است.
 [Authorize]
-public sealed class RoomHub(RoomService rooms) : Hub
+public sealed class RoomHub(RoomService rooms, QuickDirector quick) : Hub
 {
     private PlayerIdentity Identity => new(
         Context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -24,6 +24,17 @@ public sealed class RoomHub(RoomService rooms) : Hub
         var result = rooms.CreateRoom(Context.ConnectionId, Identity);
         if (result.Ok && result.State is not null)
             await Groups.AddToGroupAsync(Context.ConnectionId, result.State.Code);
+        return result;
+    }
+
+    public async Task<RoomResultDto> QuickPlay()
+    {
+        var result = rooms.QuickPlay(Context.ConnectionId, Identity);
+        if (result.Ok && result.State is not null)
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, result.State.Code);
+            quick.EnsureRunning(result.State.Code);
+        }
         return result;
     }
 
@@ -58,7 +69,13 @@ public sealed class RoomHub(RoomService rooms) : Hub
 
     public async Task<RoomResultDto> Advance() => await ActAsync(rooms.Advance(Context.ConnectionId));
 
-    public async Task<RoomResultDto> PlayAgain() => await ActAsync(rooms.PlayAgain(Context.ConnectionId));
+    public async Task<RoomResultDto> PlayAgain()
+    {
+        var result = await ActAsync(rooms.PlayAgain(Context.ConnectionId));
+        if (result.Ok && result.State is not null && result.State.Quick)
+            quick.EnsureRunning(result.State.Code);
+        return result;
+    }
 
     public async Task LeaveRoom()
     {

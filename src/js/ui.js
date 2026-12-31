@@ -96,8 +96,9 @@ export function renderHomeOut(app, { errMsg, onSignup, onLogin }) {
   on(app, '#login', onLogin);
 }
 
-// خانهٔ بعد از ورود: پروفایل بالا، ساخت اتاق، ورود با کد، اسکن QR؛ بدون اسکرول.
-export function renderHomeIn(app, { user, errMsg, onCreate, onJoin, onScan, onProfile }) {
+// خانهٔ بعد از ورود، ترکیب تأییدشده: بازی سریع بزرگ زرد، ساخت اتاق تمام‌عرض،
+// ورود با کد و اسکن QR دوتکه؛ بدون اسکرول.
+export function renderHomeIn(app, { user, errMsg, onQuick, onCreate, onJoin, onScan, onProfile }) {
   app.innerHTML = `
   <button class="me" id="profile" aria-label="پروفایل">
     ${avatarHtml(user.avatarUrl)}
@@ -109,9 +110,13 @@ export function renderHomeIn(app, { user, errMsg, onCreate, onJoin, onScan, onPr
   ${collage(true)}
   <div class="spacer"></div>
   ${errBox(errMsg)}
-  <button class="btn primary" id="create">ساخت اتاق</button>
-  <button class="btn" id="join">ورود با کد</button>
-  <button class="btn" id="scan">اسکن QR</button>`;
+  <button class="btn primary quick" id="quick"><span aria-hidden="true">▶</span> بازی سریع</button>
+  <button class="btn" id="create"><span aria-hidden="true">+</span> ساخت اتاق</button>
+  <div class="joinRow">
+    <button class="btn" id="join"><span aria-hidden="true">#</span> ورود با کد</button>
+    <button class="btn" id="scan">اسکن QR</button>
+  </div>`;
+  on(app, '#quick', onQuick);
   on(app, '#create', onCreate);
   on(app, '#join', onJoin);
   on(app, '#scan', onScan);
@@ -307,9 +312,9 @@ export function renderWaking(app, onCancel) {
   renderConnecting(app, 'سرور خوابیده بود، داریم بیدارش می‌کنیم…', onCancel);
 }
 
-const playerRow = (p, me, statusHtml) => `
+const playerRow = (p, me, statusHtml, hideHost = false) => `
   <div class="player">${avatarHtml(p.avatarUrl)}
-    <span>${esc(p.name)}${p.id === me.id ? ' (تو)' : ''}${p.host ? ' <span class="role">میزبان</span>' : ''}
+    <span>${esc(p.name)}${p.id === me.id ? ' (تو)' : ''}${p.host && !hideHost ? ' <span class="role">میزبان</span>' : ''}
     <span class="u">@${esc(p.username)}</span></span>${statusHtml}</div>`;
 
 export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, draft, joinUrl, handlers }) {
@@ -319,7 +324,28 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   // در لابی دلیل شروع‌نشدن همان متن بالای دکمه است؛ بنر خطای بالای صفحه تکرارش نمی‌کند.
   let body = S.phase === 'lobby' ? '' : errBox(errMsg);
 
-  if (S.phase === 'lobby') {
+  if (S.phase === 'searching') {
+    body += `
+    <div class="mid">
+      <h1 class="centerTitle">داریم بازیکن پیدا می‌کنیم…</h1>
+      <div class="searchList" style="margin-top:var(--s8)">${S.players.filter((p) => p.connected).map((p) =>
+        playerRow(p, me, p.id === me.id ? '<span class="st">تو</span>' : '<span class="st">اومد ✓</span>', true)).join('')}
+      </div>
+      <p class="status waitPulse">یه لحظه صبر کن…</p>
+    </div>
+    <button class="btn ghost" id="leave">بی‌خیال، برگرد</button>`;
+  } else if (S.phase === 'lobby' && S.quick) {
+    const ps = S.players.filter((p) => p.connected);
+    body += `
+    <div class="mid">
+      <h1 class="centerTitle">همه اومدن!</h1>
+      <div class="searchList" style="margin-top:var(--s8)">${ps.map((p) => playerRow(p, me,
+        `<span class="st ${p.ready ? '' : 'wait'}">${p.ready ? 'آماده ✓' : 'منتظریم…'}</span>`, true)).join('')}
+      </div>
+      <p class="status waitPulse">بازی داره شروع می‌شه…</p>
+    </div>
+    <button class="btn ghost" id="leave">ترک بازی</button>`;
+  } else if (S.phase === 'lobby') {
     const ps = S.players.filter((p) => p.connected);
     const notReady = ps.filter((p) => !p.ready);
     body += `

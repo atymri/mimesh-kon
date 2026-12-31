@@ -83,6 +83,7 @@ function home() {
   renderHomeIn(app, {
     user: currentUser,
     errMsg,
+    onQuick: () => enterRoom(() => conn.invoke('QuickPlay'), 'داریم بازیکن پیدا می‌کنیم…'),
     onCreate: () => enterRoom(() => conn.invoke('CreateRoom'), 'داریم اتاق می‌سازیم…'),
     onJoin: () => { errMsg = ''; showJoin(''); },
     onScan: () => { errMsg = ''; startScan(); },

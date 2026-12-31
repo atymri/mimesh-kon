@@ -104,3 +104,39 @@ test('جملهٔ قاضی در انتخاب کارت و انتظار انتخا�
   assert.match(css, /\.prompt p\{font-size:28px;line-height:1\.4\}/);
   assert.doesNotMatch(css, /\.bigPrompt p\{font-size:/);
 });
+
+import { renderHomeIn } from '../src/js/ui.js';
+
+test('خانه ترکیب ۲ است: بازی سریع بزرگ، ساخت اتاق، ورود و اسکن دوتکه', () => {
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderHomeIn(app, {
+    user: { displayName: 'امیرمهدی', username: 'atymri', avatarUrl: null },
+    errMsg: '', onQuick() {}, onCreate() {}, onJoin() {}, onScan() {}, onProfile() {},
+  });
+  assert.match(app.innerHTML, /btn primary quick" id="quick"/);
+  assert.match(app.innerHTML, /بازی سریع/);
+  assert.match(app.innerHTML, /joinRow/);
+  assert.ok(app.innerHTML.indexOf('بازی سریع') < app.innerHTML.indexOf('ساخت اتاق'));
+  assert.ok(app.innerHTML.indexOf('ساخت اتاق') < app.innerHTML.indexOf('ورود با کد'));
+  assert.doesNotMatch(app.innerHTML, /بات/);
+  const css = readFileSync(new URL('../src/css/main.css', import.meta.url), 'utf8');
+  assert.match(css, /\.btn\.quick\{height:72px/);
+  assert.match(css, /\.joinRow\{display:flex/);
+});
+
+test('بازی سریع: جستجو و لابی بدون QR و کد و دکمهٔ شروع‌اند', () => {
+  const players = [
+    { id: '1', name: 'امیرمهدی', username: 'atymri', avatarUrl: null, ready: true, host: true, connected: true, score: 0 },
+    { id: '2', name: 'سارا', username: 'Sara.K_92', avatarUrl: '/assets/profile/leonardo-dicaprio-cheers.jpg', ready: false, host: false, connected: true, score: 0 },
+  ];
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const base = { code: '7777', quick: true, judgeId: null, round: 0, sentence: '', players, submitted: [], judgingCards: [], myHand: [] };
+  renderGame(app, { S: { ...base, phase: 'searching' }, me: { id: '1' }, isHost: true, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers });
+  assert.match(app.innerHTML, /داریم بازیکن پیدا می‌کنیم/);
+  assert.match(app.innerHTML, /Sara\.K_92/);
+  assert.doesNotMatch(app.innerHTML, /qrbox|شروع بازی|بات/);
+  renderGame(app, { S: { ...base, phase: 'lobby' }, me: { id: '1' }, isHost: true, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers });
+  assert.match(app.innerHTML, /همه اومدن/);
+  assert.doesNotMatch(app.innerHTML, /qrbox|شروع بازی|بات/);
+});

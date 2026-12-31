@@ -1,0 +1,103 @@
+using System.Text.RegularExpressions;
+using MimeshKon.Api.Rooms;
+using Xunit;
+
+namespace MimeshKon.Tests;
+
+// «بازی سریع»: بازیکن‌ها یکی‌یکی وارد می‌شوند، آماده می‌شوند و بازی خودکار جلو می‌رود.
+public class QuickTests
+{
+    private static PlayerIdentity Me() => new("me-user", "امیرمهدی", "atymri", null);
+
+    [Fact]
+    public void QuickPlay_PlayersJoinOneByOneWithNaturalIds()
+    {
+        var rooms = new RoomService(() => "7777", null, _ => 0);
+        var started = rooms.QuickPlay("me", Me());
+        Assert.True(started.Ok, started.Error);
+        Assert.True(started.State!.Quick);
+        Assert.Equal(RoomPhases.Searching, started.State.Phase);
+        Assert.Single(started.State.Players);
+
+        var counts = new List<int>();
+        for (var i = 0; i < 12 && rooms.StateForPlayer("me")!.Phase == RoomPhases.Searching; i++)
+        {
+            Assert.True(rooms.QuickStep("7777"));
+            counts.Add(rooms.StateForPlayer("me")!.Players.Count);
+        }
+        // ورود پلکانی است، نه یک‌جا.
+        Assert.Equal(counts.OrderBy(c => c), counts);
+        Assert.True(counts.Count >= 3);
+        var lobby = rooms.StateForPlayer("me")!;
+        Assert.Equal(RoomPhases.Lobby, lobby.Phase);
+        Assert.InRange(lobby.Players.Count, 4, 6);
+        // آیدی‌ها طبیعی‌اند: اسم و عدد و حروف بزرگ و کوچک، یکدست نیستند.
+        var others = lobby.Players.Where(p => p.Id != "me").ToList();
+        Assert.All(others, p => Assert.Matches(new Regex("^[A-Za-z0-9._]+$"), p.Username));
+        Assert.Contains(others, p => p.Username.Any(char.IsDigit));
+        Assert.Contains(others, p => p.Username.Any(char.IsUpper));
+        Assert.All(others, p => Assert.False(string.IsNullOrWhiteSpace(p.AvatarUrl)));
+        Assert.Equal(others.Count, others.Select(p => p.Username).Distinct().Count());
+        // اتاق سریع با کد قابل ورود نیست.
+        Assert.False(rooms.JoinRoom("x", "7777", new PlayerIdentity("x-user", "x", "x", null)).Ok);
+    }
+
+    [Fact]
+    public void QuickPlay_FullGameRunsItselfAndPlayAgainRestarts()
+    {
+        var rooms = new RoomService(() => "7777", null, max => max - 1);
+        rooms.QuickPlay("me", Me());
+        var sentences = new HashSet<string>();
+        var guard = 0;
+        while (rooms.StateForPlayer("me")!.Phase != RoomPhases.Ended && guard++ < 500)
+        {
+            var state = rooms.StateForPlayer("me")!;
+            if (state.Phase == RoomPhases.Writing && state.JudgeId == "me")
+                Assert.True(rooms.SubmitSentence("me", "جملهٔ خودم").Ok);
+            else if (state.Phase == RoomPhases.Submit && state.JudgeId != "me"
+                     && !state.Submitted.Contains("me"))
+                Assert.True(rooms.SubmitCard("me", state.MyHand[0]).Ok);
+            else if (state.Phase == RoomPhases.Judging && state.JudgeId == "me")
+                Assert.True(rooms.PickWinner("me", 0).Ok);
+            else if (state.Phase == RoomPhases.Result)
+                rooms.QuickStep("7777");
+            else
+            {
+                if (state.Phase == RoomPhases.Submit && !string.IsNullOrEmpty(state.Sentence))
+                    sentences.Add(state.Sentence);
+                rooms.QuickStep("7777");
+            }
+        }
+        var ended = rooms.StateForPlayer("me")!;
+        Assert.Equal(RoomPhases.Ended, ended.Phase);
+        Assert.Equal(GameData.Rounds, ended.Players.Sum(p => p.Score));
+        // جمله‌های قاضی خودکار متنوع‌اند و تکرار نمی‌شوند.
+        Assert.True(sentences.Count >= 3, string.Join(" | ", sentences));
+
+        var again = rooms.PlayAgain("me");
+        Assert.True(again.Ok, again.Error);
+        Assert.Equal(RoomPhases.Lobby, again.State!.Phase);
+        // آماده‌شدن و شروع دوباره خودکار است.
+        guard = 0;
+        while (rooms.StateForPlayer("me")!.Phase == RoomPhases.Lobby && guard++ < 20)
+            rooms.QuickStep("7777");
+        Assert.Equal(RoomPhases.Writing, rooms.StateForPlayer("me")!.Phase);
+    }
+
+    [Fact]
+    public void QuickPlay_LeavingEndsRoomAndSentencesAreVaried()
+    {
+        var rooms = new RoomService(() => "7777", null, _ => 0);
+        rooms.QuickPlay("me", Me());
+        rooms.QuickStep("7777");
+        var (code, alive) = rooms.RemovePlayer("me");
+        Assert.Equal("7777", code);
+        Assert.False(alive);
+        Assert.Null(rooms.StateForPlayer("me"));
+        Assert.False(rooms.IsQuickRoom("7777"));
+
+        Assert.True(QuickData.Sentences.Length >= 50);
+        Assert.Equal(QuickData.Sentences.Length, QuickData.Sentences.Distinct().Count());
+        Assert.True(QuickData.Personas.Length >= 25);
+    }
+}

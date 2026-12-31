@@ -57,6 +57,179 @@ public sealed class RoomService
         }
     }
 
+
+    // «بازی سریع»: اتاق با خود کاربر شروع می‌شود و بقیه یکی‌یکی وارد می‌شوند؛
+    // ورود پلکانی و آماده‌شدن را QuickStep جلو می‌برد و مدیر پس‌زمینه با تأخیر صدایش می‌زند.
+    public RoomResultDto QuickPlay(string playerId, PlayerIdentity identity)
+    {
+        lock (_gate)
+        {
+            RemovePlayerLocked(playerId);
+            SweepIdleRoomsLocked();
+            if (_roomsByCode.Count >= MaxRooms)
+                return RoomResultDto.Fail("سرور شلوغه، چند دقیقه دیگه دوباره بزن.");
+            string code;
+            var tries = 0;
+            do { code = _newCode(); tries++; } while (_roomsByCode.ContainsKey(code) && tries < 50);
+            if (_roomsByCode.ContainsKey(code))
+                return RoomResultDto.Fail("بازی شروع نشد، دوباره بزن.");
+            var room = new Room
+            {
+                Code = code,
+                Phase = RoomPhases.Searching,
+                Quick = true,
+                // مجموع ۴ تا ۶ نفر؛ هر دست اندازهٔ اتاق فرق می‌کند.
+                QuickTarget = 4 + _nextInt(3),
+                QuickPersonas = Shuffled(Enumerable.Range(0, QuickData.Personas.Length)),
+                QuickSentences = Shuffled(Enumerable.Range(0, QuickData.Sentences.Length)),
+                LastActivityUtc = _now(),
+            };
+            room.Players.Add(NewPlayer(playerId, identity, ready: true, host: true));
+            _roomsByCode[code] = room;
+            _roomCodeByPlayerId[playerId] = code;
+            return Ok(playerId, room);
+        }
+    }
+
+    // یک قدم از بازی سریع: ورود بازیکن، آماده‌شدن، شروع، جمله، کارت، داوری یا راند بعد.
+    // تأخیر طبیعی بین قدم‌ها را صدا‌زننده می‌گذارد؛ اینجا فقط خود قدم انجام می‌شود.
+    // false یعنی اتاق دیگر نیست یا کاری برای قدم بعدی نیست و حلقه باید بخوابد.
+    public bool QuickStep(string code)
+    {
+        lock (_gate)
+        {
+            if (!_roomsByCode.TryGetValue(code, out var room) || !room.Quick)
+                return false;
+            var human = room.Players.FirstOrDefault(p => !p.IsBot);
+            if (human is null || !human.Connected)
+                return false;
+            room.LastActivityUtc = _now();
+
+            switch (room.Phase)
+            {
+                case RoomPhases.Searching:
+                    if (room.Players.Count < room.QuickTarget)
+                    {
+                        AddQuickPlayerLocked(room);
+                    }
+                    else
+                    {
+                        room.Phase = RoomPhases.Lobby;
+                    }
+                    return true;
+                case RoomPhases.Lobby:
+                    var notReady = room.Players.FirstOrDefault(p => p.IsBot && !p.Ready);
+                    if (notReady is not null)
+                    {
+                        notReady.Ready = true;
+                        return true;
+                    }
+                    var connected = room.Players.Where(p => p.Connected).ToList();
+                    if (connected.Count >= MinPlayersToStart && connected.All(p => p.Ready))
+                    {
+                        StartLocked(room, connected);
+                        return true;
+                    }
+                    return false;
+                case RoomPhases.Writing:
+                    if (!IsBotLocked(room, room.JudgeId)) return false;
+                    room.Sentence = NextQuickSentenceLocked(room);
+                    room.Phase = RoomPhases.Submit;
+                    return true;
+                case RoomPhases.Submit:
+                    var bot = room.Players.FirstOrDefault(p => p.IsBot && p.Connected
+                        && p.Id != room.JudgeId && !room.Subs.ContainsKey(p.Id) && p.Hand.Count > 0);
+                    if (bot is null) return false;
+                    var card = bot.Hand[_nextInt(bot.Hand.Count)];
+                    bot.Hand.Remove(card);
+                    room.Subs[bot.Id] = card;
+                    MaybeJudgingLocked(room);
+                    return true;
+                case RoomPhases.Judging:
+                    if (!IsBotLocked(room, room.JudgeId) || room.SubOrder.Count == 0) return false;
+                    var slot = _nextInt(room.SubOrder.Count);
+                    var ownerId = room.SubOrder[slot];
+                    room.WinnerOwner = ownerId;
+                    room.WinnerCard = room.Subs[ownerId];
+                    var winner = room.Players.FirstOrDefault(p => p.Id == ownerId);
+                    if (winner is not null) winner.Score++;
+                    room.Phase = RoomPhases.Result;
+                    return true;
+                case RoomPhases.Result:
+                    if (room.Round >= GameData.Rounds)
+                    {
+                        room.Phase = RoomPhases.Ended;
+                        room.EndMsg = "";
+                    }
+                    else
+                    {
+                        NextRoundLocked(room);
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    public bool IsQuickRoom(string code)
+    {
+        lock (_gate)
+        {
+            return _roomsByCode.TryGetValue(code, out var room) && room.Quick
+                && room.Players.Any(p => !p.IsBot && p.Connected);
+        }
+    }
+
+    private void AddQuickPlayerLocked(Room room)
+    {
+        if (room.QuickPersonas.Count == 0)
+            room.QuickPersonas = Shuffled(Enumerable.Range(0, QuickData.Personas.Length));
+        var persona = QuickData.Personas[room.QuickPersonas[^1]];
+        room.QuickPersonas.RemoveAt(room.QuickPersonas.Count - 1);
+        var id = "q" + Guid.NewGuid().ToString("N");
+        room.Players.Add(new Player
+        {
+            Id = id,
+            UserId = id,
+            Name = persona.Name,
+            Username = persona.Username,
+            AvatarUrl = persona.Avatar,
+            IsBot = true,
+        });
+        _roomCodeByPlayerId[id] = room.Code;
+    }
+
+    private string NextQuickSentenceLocked(Room room)
+    {
+        if (room.QuickSentences.Count == 0)
+            room.QuickSentences = Shuffled(Enumerable.Range(0, QuickData.Sentences.Length));
+        var sentence = QuickData.Sentences[room.QuickSentences[^1]];
+        room.QuickSentences.RemoveAt(room.QuickSentences.Count - 1);
+        return sentence;
+    }
+
+    private static bool IsBotLocked(Room room, string? playerId) =>
+        playerId is not null && room.Players.Any(p => p.Id == playerId && p.IsBot);
+
+    private void StartLocked(Room room, List<Player> connected)
+    {
+        // قاضی یک نفر به‌صورت تصادفی انتخاب می‌شود و تا آخر همین بازی قاضی می‌ماند؛ کارت بازی نمی‌کند.
+        room.JudgeId = connected[_nextInt(connected.Count)].Id;
+        foreach (var p in room.Players)
+        {
+            p.Score = 0;
+            p.Hand.Clear();
+        }
+        room.Deck = Shuffled(Enumerable.Range(0, GameData.CardCount));
+        room.Round = 0;
+        room.EndMsg = "";
+        foreach (var p in connected.Where(p => p.Id != room.JudgeId))
+            p.Hand.AddRange(Draw(room, GameData.HandSize));
+        NextRoundLocked(room);
+        room.LastActivityUtc = _now();
+    }
+
     public RoomResultDto JoinRoom(string playerId, string? code, PlayerIdentity identity)
     {
         var cleanCode = (code ?? "").Trim();
@@ -65,7 +238,7 @@ public sealed class RoomService
 
         lock (_gate)
         {
-            if (!_roomsByCode.TryGetValue(cleanCode, out var room))
+            if (!_roomsByCode.TryGetValue(cleanCode, out var room) || room.Quick)
                 return RoomResultDto.Fail("اتاقی با این کد پیدا نشد. کد رو چک کن و دوباره بزن.");
 
             // همان حساب اگر قبلاً در اتاق بوده، به جای خودش برمی‌گردد (وصل شدن دوباره).
@@ -139,20 +312,7 @@ public sealed class RoomService
                 return RoomResultDto.Fail(
                     $"هنوز نمی‌شه شروع کرد: {string.Join("، ", notReady)} هنوز آماده نیستن. باید «آماده‌ام» بزنن.");
 
-            // قاضی یک نفر به‌صورت تصادفی انتخاب می‌شود و تا آخر همین بازی قاضی می‌ماند؛ کارت بازی نمی‌کند.
-            room.JudgeId = connected[_nextInt(connected.Count)].Id;
-            foreach (var p in room.Players)
-            {
-                p.Score = 0;
-                p.Hand.Clear();
-            }
-            room.Deck = Shuffled(Enumerable.Range(0, GameData.CardCount));
-            room.Round = 0;
-            room.EndMsg = "";
-            foreach (var p in connected.Where(p => p.Id != room.JudgeId))
-                p.Hand.AddRange(Draw(room, GameData.HandSize));
-            NextRoundLocked(room);
-            room.LastActivityUtc = _now();
+            StartLocked(room, connected);
             return Ok(playerId, room);
         }
     }
@@ -326,7 +486,7 @@ public sealed class RoomService
             if (!_roomsByCode.TryGetValue(code, out var room))
                 return Array.Empty<(string, RoomStateDto)>();
             return room.Players
-                .Where(p => p.Connected)
+                .Where(p => p.Connected && !p.IsBot)
                 .Select(p => (p.Id, StateOf(room, p.Id)))
                 .ToList();
         }
@@ -343,6 +503,15 @@ public sealed class RoomService
         var player = room.Players.FirstOrDefault(p => p.Id == playerId);
         if (player is null)
             return (code, true);
+
+        // بازی سریع با رفتن خود کاربر تمام است؛ بازیکن‌های خودکار اتاق را نگه نمی‌دارند.
+        if (room.Quick && !player.IsBot)
+        {
+            foreach (var p in room.Players)
+                _roomCodeByPlayerId.Remove(p.Id);
+            _roomsByCode.Remove(code);
+            return (code, false);
+        }
 
         if (room.Phase == RoomPhases.Lobby)
         {
@@ -512,6 +681,7 @@ public sealed class RoomService
             room.WinnerOwner is not null && room.WinnerCard is not null
                 ? new WinnerDto(room.WinnerOwner, room.WinnerCard.Value)
                 : null,
-            room.EndMsg);
+            room.EndMsg,
+            room.Quick);
     }
 }

@@ -97,6 +97,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 builder.Services.AddSingleton<RoomService>();
+builder.Services.AddSingleton<QuickDirector>();
 builder.Services.AddSignalR(options =>
 {
     // پیام‌ها کوچک‌اند؛ سقف پایین یعنی حافظهٔ کمتر روی پلن ۲۵۶ مگابایتی.

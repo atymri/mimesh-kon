@@ -13,6 +13,8 @@ public sealed class Player
     public bool Connected { get; set; } = true;
     public int Score { get; set; }
     public List<int> Hand { get; } = new();
+    // بازیکن خودکار «بازی سریع»؛ به فرانت فرستاده نمی‌شود.
+    public bool IsBot { get; init; }
 }
 
 public sealed class Room
@@ -32,10 +34,18 @@ public sealed class Room
     public string? WinnerOwner { get; set; }
     public int? WinnerCard { get; set; }
     public string EndMsg { get; set; } = "";
+
+    // «بازی سریع»: بقیهٔ بازیکن‌ها خودکارند و یکی‌یکی وارد می‌شوند.
+    public bool Quick { get; init; }
+    public int QuickTarget { get; set; }
+    public List<int> QuickPersonas { get; set; } = new();
+    public List<int> QuickSentences { get; set; } = new();
 }
 
 public static class RoomPhases
 {
+    // بازی سریع: بازیکن‌ها دارند یکی‌یکی وارد می‌شوند.
+    public const string Searching = "searching";
     public const string Lobby = "lobby";
     // قاضی دارد جملهٔ راند را می‌نویسد؛ بازیکن‌ها منتظرند.
     public const string Writing = "writing";
@@ -65,7 +75,8 @@ public sealed record RoomStateDto(
     IReadOnlyList<string> Submitted,
     IReadOnlyList<JudgingCardDto> JudgingCards,
     WinnerDto? Winner,
-    string EndMsg);
+    string EndMsg,
+    bool Quick = false);
 
 // هویت بازیکن از حساب کاربری می‌آید، نه از متن ارسالی فرانت.
 public sealed record PlayerIdentity(string UserId, string Name, string Username, string? AvatarUrl);

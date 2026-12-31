@@ -205,3 +205,11 @@ label,.pw,.hint,.errbox{flex:none}
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important}
   .waitPulse,.winner img,.winner .ph{animation:none}
 }
+
+/* خانه، ترکیب ۲ تأییدشده: بازی سریع بزرگ، ساخت اتاق تمام‌عرض، ورود و اسکن دوتکه. */
+.btn.quick{height:72px;min-height:72px;font-size:24px;border-radius:20px;gap:var(--s3)}
+.joinRow{display:flex;gap:0;background:var(--surface);border-radius:var(--r);margin-bottom:var(--s3);overflow:hidden;flex:none}
+.joinRow .btn{flex:1;margin:0;border-radius:0;background:transparent;gap:var(--s2)}
+.joinRow .btn + .btn{border-right:1px solid var(--line)}
+.searchList .player{animation:who-in .5s var(--spring) both}
+.centerTitle{width:100%;text-align:center}
