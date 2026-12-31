@@ -11,6 +11,8 @@ public sealed class Player
     public bool Ready { get; set; }
     public bool Host { get; set; }
     public bool Connected { get; set; } = true;
+    // لحظهٔ قطع اتصال؛ تا پایان مهلت بازگشت، جای بازیکن در اتاق نگه داشته می‌شود.
+    public DateTimeOffset? DisconnectedAtUtc { get; set; }
     public int Score { get; set; }
     public List<int> Hand { get; } = new();
     // کارت‌هایی که در همین بازی به این بازیکن داده شده‌اند تا دست تازه تا جای ممکن تکراری نباشد.

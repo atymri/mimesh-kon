@@ -10,7 +10,8 @@ namespace MimeshKon.Api.Hubs;
 // خطاها به‌صورت نتیجهٔ فارسی برمی‌گردند، نه استثنا، تا فرانت همان را نشان بدهد.
 // وضعیت برای هر بازیکن جدا فرستاده می‌شود، چون دست هرکس فقط برای خودش است.
 [Authorize]
-public sealed class RoomHub(RoomService rooms, QuickDirector quick) : Hub
+public sealed class RoomHub(RoomService rooms, QuickDirector quick,
+    IHubContext<RoomHub> hubContext) : Hub
 {
     private PlayerIdentity Identity => new(
         Context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -45,6 +46,9 @@ public sealed class RoomHub(RoomService rooms, QuickDirector quick) : Hub
         {
             await BroadcastOldAsync(oldCodes, result.State.Code);
             await BroadcastAsync(result.State.Code);
+            // برگشتن به بازی سریع بعد از قطعی کوتاه، مدیر پس‌زمینه را دوباره راه می‌اندازد.
+            if (result.State.Quick)
+                quick.EnsureRunning(result.State.Code);
         }
         return result;
     }
@@ -92,10 +96,32 @@ public sealed class RoomHub(RoomService rooms, QuickDirector quick) : Hub
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        var (code, alive) = rooms.RemovePlayer(Context.ConnectionId);
+        // قطعی کوتاه جای بازیکن را نگه می‌دارد؛ فقط اگر در مهلت برنگشت، رفتنش اعمال می‌شود.
+        var playerId = Context.ConnectionId;
+        var (code, alive, disconnectedAt) = rooms.DisconnectPlayer(playerId);
         if (code is not null && alive)
             await BroadcastAsync(code);
+        if (code is not null && disconnectedAt is { } at)
+            _ = ExpireLaterAsync(playerId, at);
         await base.OnDisconnectedAsync(exception);
+    }
+
+    private async Task ExpireLaterAsync(string playerId, DateTimeOffset disconnectedAt)
+    {
+        try
+        {
+            await Task.Delay(RoomService.ReconnectGrace + TimeSpan.FromMilliseconds(250));
+            var (code, alive) = rooms.ExpireDisconnect(playerId, disconnectedAt);
+            if (code is null || !alive) return;
+            foreach (var (id, state) in rooms.StatesForRoom(code))
+                await hubContext.Clients.Client(id).SendAsync("RoomUpdated", state);
+            if (rooms.IsQuickRoom(code))
+                quick.EnsureRunning(code);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Reconnect grace expiry: {ex.Message}");
+        }
     }
 
     private async Task<RoomResultDto> ActAsync(RoomResultDto result)

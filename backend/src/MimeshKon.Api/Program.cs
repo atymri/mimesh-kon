@@ -134,11 +134,11 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// ساخت جدول‌های Identity و رفرش‌توکن در اولین اجرا؛ مهاجرت دستی لازم نیست.
+// مهاجرت نسخه‌دار دیتابیس در شروع؛ دیتابیس موجود و حساب‌هایش حفظ می‌شوند.
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    db.Database.EnsureCreated();
+    DatabaseMigrator.Migrate(db);
     // WAL و انتظار قفل: نوشتن هم‌زمان رفرش‌توکن‌ها روی SQLite خطای «database is locked» ندهد.
     db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
 }

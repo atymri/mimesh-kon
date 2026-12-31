@@ -32,6 +32,8 @@ let lastScreenKey = '';
 let lastFingerprint = '';
 let lastPlayerIds = new Set();
 let pendingRoom = null; // کد اتاق از لینک QR، قبل از ورود نگه داشته می‌شود
+let reconnecting = false;
+let roomGeneration = 0; // تلاش بازگشتِ اتاق قبلی روی اتاق تازه اثر نمی‌گذارد
 
 const signupState = {
   displayName: '', username: '', password: '',
@@ -491,29 +493,90 @@ function maybeAutoAdvance() {
   }
 }
 
+function makeConnection(generation) {
+  return new RoomConnection(backendUrl(), {
+    accessToken: () => freshToken(),
+    onRoomUpdated: (state) => {
+      if (generation === roomGeneration && acceptState(state)) render();
+    },
+    onClose: () => {
+      if (cancelled || generation !== roomGeneration) return;
+      // قطعی کوتاه پایان بازی نیست؛ سرور جای بازیکن را نگه می‌دارد و اینجا
+      // خودکار به همان اتاق برمی‌گردیم تا نوبت و دست و جمله‌اش از بین نرود.
+      if (S?.code) reconnect(generation, S.code);
+      else {
+        errMsg = 'اتصالت به سرور قطع شد. اینترنتت رو چک کن و دوباره وارد شو.';
+        S = null;
+        conn = null;
+        home();
+      }
+    },
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function reconnect(generation, code) {
+  if (reconnecting) return;
+  reconnecting = true;
+  clearTimeout(resultTimer); resultKey = '';
+  renderConnecting(app, 'اتصال قطع شد؛ داریم دوباره وصل می‌شیم…', () => leave());
+  // مهلت سرور ۳۰ ثانیه است؛ تلاش بازگشت کمی زودتر تمام می‌شود.
+  const deadline = Date.now() + 25000;
+  try {
+    while (!cancelled && generation === roomGeneration && Date.now() < deadline) {
+      await sleep(700);
+      if (cancelled || generation !== roomGeneration) return;
+      const candidate = makeConnection(generation);
+      conn = candidate;
+      try {
+        await Promise.race([
+          candidate.connect(),
+          sleep(5000).then(() => { throw new Error('timeout'); }),
+        ]);
+        const result = await Promise.race([
+          candidate.invoke('JoinRoom', code),
+          sleep(5000).then(() => { throw new Error('timeout'); }),
+        ]);
+        if (cancelled || generation !== roomGeneration) { candidate.close(); return; }
+        if (!result.ok) throw new Error(result.error || 'rejoin failed');
+        me.id = result.youId;
+        errMsg = '';
+        acceptState(result.state);
+        render();
+        return;
+      } catch (e) {
+        candidate.close();
+        if (conn === candidate) conn = null;
+        // اتاق دیگر نیست؛ تلاش بیشتر فایده ندارد.
+        if (String(e?.message || '').includes('پیدا نشد')) break;
+      }
+      await sleep(1200);
+    }
+    if (!cancelled && generation === roomGeneration) {
+      errMsg = 'اتصالت به سرور قطع شد. اینترنتت رو چک کن و دوباره وارد شو.';
+      S = null;
+      me.id = null;
+      conn = null;
+      home();
+    }
+  } finally {
+    reconnecting = false;
+  }
+}
+
 async function enterRoom(action, title) {
   if (!isLoggedIn()) { errMsg = ''; showLogin(); return; }
   cancelled = false;
+  const generation = ++roomGeneration;
   S = null;
   lastScreenKey = ''; lastFingerprint = ''; lastPlayerIds = new Set();
   clearTimeout(resultTimer); resultKey = '';
   renderConnecting(app, title, () => { cancelled = true; cleanup(); S = null; home(); });
-  conn = new RoomConnection(backendUrl(), {
-    accessToken: () => freshToken(),
-    onRoomUpdated: (state) => {
-      if (acceptState(state)) render();
-    },
-    onClose: () => {
-      if (cancelled) return;
-      errMsg = 'اتصالت به سرور قطع شد. اینترنتت رو چک کن و دوباره وارد شو.';
-      S = null;
-      conn = null;
-      home();
-    },
-  });
+  conn = makeConnection(generation);
 
   const awake = await conn.wake(() => { if (!cancelled) renderWaking(app, () => { cancelled = true; cleanup(); home(); }); });
-  if (cancelled) return;
+  if (cancelled || generation !== roomGeneration) return;
   if (!awake) {
     errMsg = 'سرور بازی بیدار نشد. اینترنتت رو چک کن و دوباره بزن.';
     cleanup(); home(); return;
@@ -522,9 +585,9 @@ async function enterRoom(action, title) {
   connStatus(app, 'وصل شدیم، داریم اتاق رو آماده می‌کنیم…');
   try {
     await conn.connect();
-    if (cancelled) { cleanup(); return; }
+    if (cancelled || generation !== roomGeneration) { cleanup(); return; }
     const result = await action();
-    if (cancelled) { cleanup(); return; }
+    if (cancelled || generation !== roomGeneration) { cleanup(); return; }
     if (!result.ok) {
       errMsg = result.error || 'نشد، دوباره بزن.';
       cleanup(); home(); return;
@@ -538,7 +601,7 @@ async function enterRoom(action, title) {
     acceptState(result.state);
     render();
   } catch (e) {
-    if (cancelled) return;
+    if (cancelled || generation !== roomGeneration) return;
     errMsg = 'به سرور بازی وصل نشدیم. اینترنتت رو چک کن و دوباره بزن.';
     cleanup(); home();
   }
@@ -550,6 +613,8 @@ function cleanup() {
 }
 
 function leave() {
+  cancelled = true;
+  roomGeneration++;
   if (conn) conn.send('LeaveRoom');
   S = null;
   me.id = null;

@@ -74,12 +74,16 @@ public sealed class TokenService(IConfiguration config, IWebHostEnvironment env,
     public async Task<string> CreateRefreshTokenAsync(AppUser user)
     {
         // پاک‌سازی: توکن‌های منقضی و باطل‌شدهٔ قدیمی همین کاربر انباشته نمی‌شوند.
-        var cutoff = DateTimeOffset.UtcNow.AddDays(-7);
-        await db.RefreshTokens
-            .Where(t => t.UserId == user.Id
-                && (t.ExpiresUtc < DateTimeOffset.UtcNow
-                    || (t.RevokedUtc != null && t.RevokedUtc < cutoff)))
-            .ExecuteDeleteAsync();
+        // مقایسهٔ DateTimeOffset روی SQLite به SQL ترجمه نمی‌شود؛ توکن‌های همین
+        // کاربر کم‌اند و در حافظه پالایش می‌شوند.
+        var now = DateTimeOffset.UtcNow;
+        var cutoff = now.AddDays(-7);
+        var stale = (await db.RefreshTokens
+                .Where(t => t.UserId == user.Id).ToListAsync())
+            .Where(t => t.ExpiresUtc < now
+                || (t.RevokedUtc != null && t.RevokedUtc < cutoff))
+            .ToList();
+        db.RefreshTokens.RemoveRange(stale);
         var raw = Base64Url(RandomNumberGenerator.GetBytes(48));
         db.RefreshTokens.Add(new RefreshToken
         {

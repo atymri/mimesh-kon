@@ -12,6 +12,8 @@ public sealed class RoomService
     public const int MaxPlayers = 6;
     public const int MinPlayersToStart = 3;
     public const int MaxRooms = 500;
+    // قطعی کوتاه شبکهٔ موبایل نباید نوبت قاضی را رد کند یا بازی سه‌نفره را تمام کند.
+    public static readonly TimeSpan ReconnectGrace = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan IdleRoomLifetime = TimeSpan.FromHours(2);
 
     private readonly object _gate = new();
@@ -265,7 +267,8 @@ public sealed class RoomService
             if (_joinFails.TryGetValue(playerId, out var fails)
                 && _now() - fails.Since < TimeSpan.FromMinutes(1) && fails.Count >= 10)
                 return RoomResultDto.Fail("زیادی کد اشتباه زدی؛ یه دقیقه صبر کن و دوباره بزن.");
-            if (!_roomsByCode.TryGetValue(cleanCode, out var room) || room.Quick)
+            if (!_roomsByCode.TryGetValue(cleanCode, out var room)
+                || (room.Quick && room.Players.All(p => p.UserId != identity.UserId)))
             {
                 var now = _now();
                 _joinFails[playerId] = _joinFails.TryGetValue(playerId, out var f)
@@ -309,13 +312,14 @@ public sealed class RoomService
                 existing.Username = identity.Username;
                 existing.AvatarUrl = identity.AvatarUrl;
                 existing.Connected = true;
+                existing.DisconnectedAtUtc = null;
                 _roomCodeByPlayerId[playerId] = cleanCode;
                 room.LastActivityUtc = _now();
                 return Ok(playerId, room);
             }
             if (room.Phase != RoomPhases.Lobby)
                 return RoomResultDto.Fail("بازی شروع شده، نمی‌تونی وسطش بیای.");
-            if (room.Players.Count(p => p.Connected) >= MaxPlayers)
+            if (room.Players.Count(p => IsSeatHeldLocked(p)) >= MaxPlayers)
                 return RoomResultDto.Fail("اتاق پره.");
 
             room.Players.Add(NewPlayer(playerId, identity));
@@ -493,7 +497,7 @@ public sealed class RoomService
             if (room.Phase != RoomPhases.Ended)
                 return RoomResultDto.Fail("بازی هنوز تموم نشده.");
 
-            foreach (var gone in room.Players.Where(p => !p.Connected).ToList())
+            foreach (var gone in room.Players.Where(p => !IsSeatHeldLocked(p)).ToList())
             {
                 _roomCodeByPlayerId.Remove(gone.Id);
                 room.Players.Remove(gone);
@@ -526,6 +530,50 @@ public sealed class RoomService
     {
         lock (_gate)
         {
+            return RemovePlayerLocked(playerId);
+        }
+    }
+
+    // قطع اتصال با ترک داوطلبانه فرق دارد: جای بازیکن تا پایان مهلت بازگشت نگه داشته
+    // می‌شود و بازی جلو نمی‌رود؛ نه قاضی عوض می‌شود، نه قضاوت بدون او شروع می‌شود
+    // و نه بازی سه‌نفره تمام می‌شود. هاب بعد از مهلت ExpireDisconnect را صدا می‌زند.
+    public (string? RoomCode, bool RoomAlive, DateTimeOffset? DisconnectedAtUtc)
+        DisconnectPlayer(string playerId)
+    {
+        lock (_gate)
+        {
+            if (!_roomCodeByPlayerId.TryGetValue(playerId, out var code)
+                || !_roomsByCode.TryGetValue(code, out var room))
+                return (null, false, null);
+            var player = room.Players.FirstOrDefault(p => p.Id == playerId);
+            if (player is null || player.IsBot)
+                return (code, true, null);
+            if (player.Connected)
+            {
+                player.Connected = false;
+                player.DisconnectedAtUtc = _now();
+                room.LastActivityUtc = _now();
+            }
+            return (code, true, player.DisconnectedAtUtc);
+        }
+    }
+
+    // پایان مهلت بازگشت: همان رفتار رفتن اعمال می‌شود، ولی فقط اگر بازیکن هنوز
+    // با همان اتصال و همان لحظهٔ قطع، قطع مانده باشد؛ برگشتن یا قطع تازه آن را باطل می‌کند.
+    public (string? RoomCode, bool RoomAlive) ExpireDisconnect(
+        string playerId, DateTimeOffset disconnectedAtUtc)
+    {
+        lock (_gate)
+        {
+            if (!_roomCodeByPlayerId.TryGetValue(playerId, out var code)
+                || !_roomsByCode.TryGetValue(code, out var room))
+                return (null, false);
+            var player = room.Players.FirstOrDefault(p => p.Id == playerId);
+            if (player is null || player.Connected
+                || player.DisconnectedAtUtc != disconnectedAtUtc
+                || _now() < disconnectedAtUtc + ReconnectGrace)
+                return (code, true);
+            player.DisconnectedAtUtc = null;
             return RemovePlayerLocked(playerId);
         }
     }
@@ -591,12 +639,13 @@ public sealed class RoomService
             {
                 // میزبانی به یک بازیکن وصل می‌رسد تا «دور بعد» و «یه دست دیگه» گیر نکند.
                 player.Host = false;
-                var next = room.Players.FirstOrDefault(p => p.Connected);
+                var next = room.Players.FirstOrDefault(p => p.Connected)
+                    ?? room.Players.FirstOrDefault(p => IsSeatHeldLocked(p));
                 if (next is not null) next.Host = true;
             }
             if (room.Phase != RoomPhases.Ended)
             {
-                if (room.Players.Count(p => p.Connected) < 2)
+                if (room.Players.Count(p => IsSeatHeldLocked(p)) < 2)
                 {
                     // قاضی و دست‌کم یک بازیکن لازم است؛ کمتر از آن بازی نمی‌خوابد، تمام می‌شود.
                     room.Phase = RoomPhases.Ended;
@@ -638,14 +687,15 @@ public sealed class RoomService
         return (code, true);
     }
 
-    // قاضی بعدی به ترتیب ورود: نفر وصلِ بعد از قاضی فعلی؛ رفته‌ها رد می‌شوند.
+    // قاضی بعدی به ترتیب ورود: نفر بعدی که وصل است یا هنوز مهلت بازگشتش تمام نشده؛
+    // قطعی کوتاه نوبت کسی را رد نمی‌کند و رفته‌های قطعی رد می‌شوند.
     private string? NextJudgeLocked(Room room)
     {
         var start = room.Players.FindIndex(p => p.Id == room.JudgeId);
         for (var step = 1; step <= room.Players.Count; step++)
         {
             var candidate = room.Players[(start + step) % room.Players.Count];
-            if (candidate.Connected) return candidate.Id;
+            if (IsSeatHeldLocked(candidate)) return candidate.Id;
         }
         return room.JudgeId;
     }
@@ -678,8 +728,13 @@ public sealed class RoomService
         }
     }
 
-    private static IEnumerable<Player> ActivePlayers(Room room) =>
-        room.Players.Where(p => p.Connected && p.Id != room.JudgeId);
+    private IEnumerable<Player> ActivePlayers(Room room) =>
+        room.Players.Where(p => IsSeatHeldLocked(p) && p.Id != room.JudgeId);
+
+    // جای بازیکن وصل یا قطع‌شده‌ای که هنوز در مهلت بازگشت است نگه داشته می‌شود.
+    private bool IsSeatHeldLocked(Player player) =>
+        player.Connected
+        || (player.DisconnectedAtUtc is { } at && _now() < at + ReconnectGrace);
 
     // هر راند برای هر بازیکن غیرقاضی ۱۰ کارت تازه و رندوم داده می‌شود.
     // داخل یک دست و بین دست‌های همان راند کارت تکراری نیست؛ کارت‌های قبلی همان
