@@ -99,9 +99,13 @@ public class GameTests
         var judging = rooms.SubmitCard("g2", g2Card);
         Assert.True(judging.Ok);
         Assert.Equal(RoomPhases.Judging, judging.State!.Phase);
-        // در قضاوت کارت‌ها ناشناس‌اند: فقط جایگاه و کارت، بدون صاحب.
+        // بازیکن‌ها صاحب هر کارت را می‌بینند؛ قاضی اصلاً صاحب را نمی‌گیرد و ناشناس انتخاب می‌کند.
         Assert.Equal(2, judging.State.JudgingCards.Count);
-        Assert.Contains(judging.State.JudgingCards, c => c.Card == card);
+        Assert.Contains(judging.State.JudgingCards, c => c.Card == card && c.Owner == "g1");
+        Assert.Contains(judging.State.JudgingCards, c => c.Card == g2Card && c.Owner == "g2");
+        var seenByJudge = rooms.StateForPlayer("host")!;
+        Assert.Equal(2, seenByJudge.JudgingCards.Count);
+        Assert.All(seenByJudge.JudgingCards, c => Assert.Null(c.Owner));
     }
 
     [Fact]

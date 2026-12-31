@@ -33,6 +33,13 @@ export function avatarHtml(url, cls = '') {
   return src ? `<img class="${cls}" src="${esc(src)}" alt="">` : PH.replace('class="ph"', `class="ph ${cls}"`);
 }
 
+let lastHandKey = '';
+let lastJudgeKey = '';
+const confetti = () => {
+  const colors = ['#FFD23F', '#2EC4B6', '#FF6B6B', '#B79CED'];
+  return `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) =>
+    `<i style="left:${(i * 37) % 100}%;background:${colors[i % 4]};--dx:${((i * 53) % 90) - 45}px;animation-delay:${(i % 9) * 90}ms"></i>`).join('')}</div>`;
+};
 const errBox = (errMsg) => (errMsg ? `<div class="errbox">${esc(errMsg)}</div>` : '');
 const on = (app, id, fn) => { const el = app.querySelector(id); if (el) el.onclick = fn; };
 
@@ -346,9 +353,13 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   } else if (S.phase === 'submit') {
     const sent = S.submitted.includes(me.id);
     if (!iAmJudge && !sent) {
+      const handKey = `${S.code}:${S.round}:${(S.myHand || []).join(',')}`;
+      const deal = handKey !== lastHandKey;
+      lastHandKey = handKey;
       body += `${prompt}
-      <div class="hand">${(S.myHand || []).map((c) =>
-        `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" aria-label="کارت میم"><img src="${cardImg(c)}" alt=""></button>`).join('')}
+      <p class="handNote">دستت ثابته؛ کارتی که می‌فرستی از دستت حذف می‌شه</p>
+      <div class="hand ${deal ? 'deal' : ''}">${(S.myHand || []).map((c, i) =>
+        `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" alt=""></button>`).join('')}
       </div>
       <button class="btn primary" id="send" style="margin-top:14px" ${selected == null ? 'disabled' : ''}>فرستادن این کارت</button>`;
     } else {
@@ -361,21 +372,31 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
       </div>`;
     }
   } else if (S.phase === 'judging') {
-    // کارت‌ها ناشناس‌اند؛ قاضی یکی را لمس می‌کند و با «همینه» ثبت می‌کند.
+    // کارت‌های فرستاده‌شده همه یک اندازهٔ استانداردند. قاضی ناشناس انتخاب می‌کند و
+    // سرور صاحب کارت را به او نمی‌فرستد؛ بازیکن‌ها نام و عکس فرستنده را می‌بینند.
+    const judgeKey = `${S.code}:${S.round}:${S.judgingCards.map((c) => c.card).join(',')}`;
+    const dealJudge = judgeKey !== lastJudgeKey;
+    lastJudgeKey = judgeKey;
     body += `<div class="mid">
       <div class="prompt bigPrompt"><p>${esc(S.sentence)}</p></div>
-      <div class="judgeGrid">${S.judgingCards.map((c) => iAmJudge
-        ? `<button class="meme ${judgePick === c.slot ? 'sel' : ''}" data-slot="${c.slot}" aria-label="کارت ناشناس"><img src="${cardImg(c.card)}" alt=""></button>`
-        : `<div class="meme"><img src="${cardImg(c.card)}" alt=""></div>`).join('')}
+      <div class="judgeGrid ${dealJudge ? 'deal' : ''}">${S.judgingCards.map((c, i) => {
+        const owner = c.owner ? playerOf(S, c.owner) : null;
+        const img = `<img src="${cardImg(c.card)}" alt="">`;
+        const who = !iAmJudge && owner
+          ? `<div class="who" style="--i:${i}">${avatarHtml(owner.avatarUrl)}${esc(owner.name)}${owner.id === me.id ? ' (تو)' : ''}</div>` : '';
+        return iAmJudge
+          ? `<button class="meme uniform ${judgePick === c.slot ? 'sel' : ''}" data-slot="${c.slot}" style="--i:${i}" aria-label="کارت ناشناس">${img}</button>`
+          : `<div class="sentCard" style="--i:${i}"><div class="meme uniform">${img}</div>${who}</div>`;
+      }).join('')}
       </div>
     </div>
     ${iAmJudge
       ? `<button class="btn primary" id="pick" ${judgePick == null ? 'disabled' : ''}>همینه</button>`
-      : '<p class="status">قاضی داره انتخاب می‌کنه…</p>'}`;
+      : '<p class="status waitPulse">قاضی داره انتخاب می‌کنه…</p>'}`;
   } else if (S.phase === 'result') {
     // نتیجه خود میم واقعی است: جملهٔ قاضی با لاله‌زار روی صفحهٔ سفید بالای تصویر برنده.
     const w = playerOf(S, S.winner.owner);
-    body += `
+    body += `${confetti()}
     <div class="mid">
       <div class="memeSheet">
         <p>${esc(S.sentence)}</p>

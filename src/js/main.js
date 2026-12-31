@@ -336,11 +336,36 @@ function render() {
       },
       start: () => act('StartGame'),
       again: () => act('PlayAgain'),
-      send: () => { if (selected != null) act('SubmitCard', selected); },
+      send: () => {
+        if (selected == null) return;
+        const card = selected;
+        // کارت انتخابی اول پرت می‌شود بالا، بعد ثبت می‌شود؛ با reduced-motion بی‌درنگ.
+        const hand = app.querySelector('.hand');
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (hand && !reduced) {
+          hand.classList.add('sending');
+          setTimeout(() => act('SubmitCard', card), 480);
+        } else act('SubmitCard', card);
+      },
       sendSentence: () => act('SubmitSentence', draft),
       pick: () => { if (judgePick != null) act('PickWinner', judgePick); },
-      selectCard: (card) => { selected = selected === card ? null : card; errMsg = ''; render(); },
-      selectSlot: (slot) => { judgePick = slot; errMsg = ''; render(); },
+      // انتخاب بدون رندر دوباره تا انیمیشن پخش کارت‌ها از اول اجرا نشود؛ فقط قاب فنری جابه‌جا می‌شود.
+      selectCard: (card) => {
+        selected = selected === card ? null : card;
+        errMsg = '';
+        app.querySelectorAll('[data-card]').forEach((el) =>
+          el.classList.toggle('sel', +el.dataset.card === selected));
+        const btn = app.querySelector('#send');
+        if (btn) btn.disabled = selected == null;
+      },
+      selectSlot: (slot) => {
+        judgePick = slot;
+        errMsg = '';
+        app.querySelectorAll('[data-slot]').forEach((el) =>
+          el.classList.toggle('sel', +el.dataset.slot === slot));
+        const btn = app.querySelector('#pick');
+        if (btn) btn.disabled = false;
+      },
     },
   });
   maybeAutoAdvance();

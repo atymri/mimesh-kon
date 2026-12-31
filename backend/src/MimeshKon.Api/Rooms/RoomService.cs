@@ -491,9 +491,10 @@ public sealed class RoomService
     private static RoomStateDto StateOf(Room room, string forPlayerId)
     {
         var me = room.Players.FirstOrDefault(p => p.Id == forPlayerId);
-        // فقط معلوم است چه کسی کارت فرستاده؛ در قضاوت خود کارت‌ها بدون صاحب می‌روند.
+        // قاضی صاحب کارت‌ها را نمی‌گیرد تا ناشناس انتخاب کند؛ بازیکن‌ها صاحب را می‌بینند.
         var judging = room.Phase is RoomPhases.Judging or RoomPhases.Result or RoomPhases.Ended
-            ? room.SubOrder.Select((owner, slot) => new JudgingCardDto(slot, room.Subs[owner])).ToList()
+            ? room.SubOrder.Select((owner, slot) => new JudgingCardDto(slot, room.Subs[owner],
+                forPlayerId == room.JudgeId ? null : owner)).ToList()
             : new List<JudgingCardDto>();
         return new RoomStateDto(
             room.Code,

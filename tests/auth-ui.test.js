@@ -63,3 +63,38 @@ test('لابی بنر خطای تکراری بالای صفحه ندارد', () 
   assert.match(app.innerHTML, /برای شروع حداقل ۳ نفر لازمه/);
   assert.match(app.innerHTML, /mimesh-kon\.runasp\.net\/assets\/profile\//);
 });
+
+test('قضاوت: کارت‌ها یک اندازه‌اند، بازیکن فرستنده را می‌بیند و قاضی نه', () => {
+  const players = [
+    { id: '1', name: 'سارا', username: 'sara', avatarUrl: null, ready: true, host: true, connected: true, score: 0 },
+    { id: '2', name: 'مینا', username: 'mina', avatarUrl: '/assets/profile/x.jpg', ready: true, host: false, connected: true, score: 0 },
+    { id: '3', name: 'رضا', username: 'reza', avatarUrl: null, ready: true, host: false, connected: true, score: 0 },
+  ];
+  const base = {
+    phase: 'judging', code: '9296', judgeId: '1', round: 1, sentence: 'وقتی…',
+    players, submitted: ['2', '3'], myHand: [],
+    judgingCards: [{ slot: 0, card: 1, owner: '2' }, { slot: 1, card: 2, owner: '3' }],
+  };
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderGame(app, { S: base, me: { id: '2' }, isHost: false, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers });
+  assert.match(app.innerHTML, /meme uniform/);
+  assert.match(app.innerHTML, /مینا \(تو\)/);
+  assert.match(app.innerHTML, /رضا/);
+  assert.match(app.innerHTML, /قاضی داره انتخاب می‌کنه/);
+  // نمای قاضی: سرور صاحب را نفرستاده و نامی زیر کارت نیست.
+  const judgeS = { ...base, judgingCards: base.judgingCards.map((c) => ({ ...c, owner: null })) };
+  renderGame(app, { S: judgeS, me: { id: '1' }, isHost: true, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers });
+  assert.match(app.innerHTML, /data-slot="0"/);
+  assert.doesNotMatch(app.innerHTML, /class="who"/);
+  assert.doesNotMatch(app.innerHTML, /مینا|رضا/);
+});
+
+test('کارت یک‌اندازه ۴:۳ و انیمیشن‌ها با reduced-motion خاموش می‌شوند', () => {
+  const css = readFileSync(new URL('../src/css/main.css', import.meta.url), 'utf8');
+  assert.match(css, /\.meme\.uniform>img\{aspect-ratio:4\/3;object-fit:cover/);
+  assert.match(css, /@keyframes deal/);
+  assert.match(css, /@keyframes fly/);
+  assert.match(css, /@keyframes meme-pop/);
+  assert.match(css, /prefers-reduced-motion:reduce/);
+});

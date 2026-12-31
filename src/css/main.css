@@ -147,7 +147,6 @@ textarea:focus{border-color:var(--teal)}
 .mid{margin:auto 0}
 .judgeGrid{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3);margin-top:var(--s6);align-items:start}
 .judgeGrid .meme{margin:0}
-.judgeGrid .meme:first-child{grid-column:1/-1}
 .waitList .player{padding:var(--s4) 0}
 .waitList .player img,.waitList .player .ph{width:56px;height:56px}
 .bigPrompt{padding-left:0}
@@ -163,3 +162,45 @@ label,.pw,.hint,.errbox{flex:none}
 .sheet button{padding:0 var(--s4)}
 .link{min-height:var(--ctl);display:flex;align-items:center;justify-content:center;flex:none}
 .codeInput{height:var(--ctl);min-height:var(--ctl);font-size:32px;letter-spacing:10px}
+
+/* کارت‌های فرستاده‌شده یک اندازهٔ استاندارد ۴:۳؛ دست خود بازیکن با اندازهٔ خود کارت می‌ماند.
+   انیمیشن‌ها از موکاپ تأییدشده: کوتاه و حساب‌شده، نه شلوغ. */
+:root{--spring:cubic-bezier(.34,1.45,.5,1);--out:cubic-bezier(.22,.9,.3,1)}
+.meme.uniform>img{aspect-ratio:4/3;object-fit:cover;object-position:50% 18%}
+.judgeGrid .sentCard{min-width:0}
+.judgeGrid .who{padding:var(--s2) 2px 0}
+.judgeGrid .who img,.judgeGrid .who .ph{width:32px;height:32px;border-radius:50%;object-fit:cover;background:var(--surface);flex:none}
+.handNote{text-align:center;color:var(--muted);font-size:14px;font-weight:700;margin:var(--s2) 0 0;animation:fade-in .5s .15s both}
+.prompt p{animation:sent-in .55s var(--spring) both}
+@keyframes sent-in{from{opacity:0;transform:translateY(-16px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+@keyframes deal{from{opacity:0;transform:translateY(46px) rotate(var(--r,3deg)) scale(.92)}to{opacity:1;transform:none}}
+.hand.deal .meme{animation:deal .55s var(--spring) both;animation-delay:calc(var(--i)*55ms)}
+.judgeGrid.deal .meme.uniform,.judgeGrid.deal .sentCard{animation:deal .55s var(--spring) both;animation-delay:calc(var(--i)*110ms)}
+.judgeGrid .who{animation:who-in .45s var(--spring) both;animation-delay:calc(300ms + var(--i)*110ms)}
+@keyframes who-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.hand .meme,.judgeGrid .meme{transition:transform .3s var(--spring),border-color .2s,box-shadow .3s,opacity .3s}
+.hand .meme:active,.judgeGrid button.meme:active{transform:scale(.97)}
+.hand .meme.sel,.judgeGrid .meme.sel{transform:scale(1.035) rotate(-.6deg);box-shadow:0 10px 24px rgba(10,138,125,.28);position:relative;z-index:2}
+.hand.sending .meme{opacity:.35}
+.hand.sending .meme.sel{opacity:1;animation:fly .6s var(--out) both}
+@keyframes fly{40%{transform:translateY(-26px) scale(1.06) rotate(-2deg)}to{transform:translateY(-190px) scale(.7) rotate(4deg);opacity:0}}
+.btn{transition:transform .18s var(--spring),opacity .2s}
+.btn:active:not(:disabled){transform:scale(.955)}
+.link:active,.toggle:active{transform:scale(.94)}
+.toggle{transition:transform .25s var(--spring)}
+.waitPulse{animation:wait-pulse 1.6s ease-in-out infinite}
+@keyframes wait-pulse{0%,100%{opacity:.55}50%{opacity:1}}
+.memeSheet{animation:meme-pop .7s var(--spring) both}
+@keyframes meme-pop{0%{opacity:0;transform:scale(.8) rotate(-3deg) translateY(30px)}60%{opacity:1;transform:scale(1.03) rotate(.6deg)}100%{opacity:1;transform:none}}
+.winner{animation:winner-in .6s .35s var(--spring) both}
+@keyframes winner-in{from{opacity:0;transform:translateY(22px) scale(.9)}to{opacity:1;transform:none}}
+.winner img,.winner .ph{animation:avatar-bob 2.2s .9s ease-in-out infinite}
+@keyframes avatar-bob{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-4px) rotate(-3deg)}}
+.confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
+.confetti i{position:absolute;top:-14px;width:8px;height:13px;border-radius:2px;opacity:0;animation:fall 1.9s ease-in both}
+@keyframes fall{0%{opacity:0;transform:translateY(0) rotate(0)}12%{opacity:1}100%{opacity:0;transform:translateY(70dvh) translateX(var(--dx)) rotate(560deg)}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0ms!important;transition-duration:.01ms!important}
+  .waitPulse,.winner img,.winner .ph{animation:none}
+}
