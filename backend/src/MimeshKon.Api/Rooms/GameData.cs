@@ -6,7 +6,7 @@ namespace MimeshKon.Api.Rooms;
 // قاضی جملهٔ هر راند را خودش می‌نویسد، پس جملهٔ آماده‌ای روی سرور نیست.
 public static class GameData
 {
-    public const int CardCount = 242;
+    public const int CardCount = 222;
     public const int Rounds = 6;
     // دست با ۱۰ کارت شروع می‌شود و پر نمی‌شود: راند ۱ ده کارت، راند ۶ پنج کارت.
     public const int HandSize = 10;
