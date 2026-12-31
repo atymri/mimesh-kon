@@ -242,13 +242,27 @@ public static partial class AuthEndpoints
     }
 
     // رفرش‌توکن در کوکی HttpOnly است؛ جاوااسکریپت به آن دسترسی ندارد.
+    // فرانت روی GitHub Pages دامنهٔ دیگری دارد؛ کوکی Strict آنجا فرستاده نمی‌شود.
+    // برای مبدأ خارجیِ مجاز SameSite=None با Secure لازم است، هم‌مبدأ Strict می‌ماند.
+    private static (SameSiteMode Mode, bool Secure) CookiePolicy(HttpRequest request)
+    {
+        var origin = request.Headers.Origin.ToString();
+        var crossSite = !string.IsNullOrEmpty(origin)
+            && Uri.TryCreate(origin, UriKind.Absolute, out var uri)
+            && !string.Equals(uri.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase);
+        return crossSite
+            ? (SameSiteMode.None, true)
+            : (SameSiteMode.Strict, request.IsHttps);
+    }
+
     private static void SetRefreshCookie(HttpRequest request, string raw)
     {
+        var (mode, secure) = CookiePolicy(request);
         request.HttpContext.Response.Cookies.Append(RefreshCookie, raw, new CookieOptions
         {
             HttpOnly = true,
-            Secure = request.IsHttps,
-            SameSite = SameSiteMode.Strict,
+            Secure = secure,
+            SameSite = mode,
             Path = "/api/auth",
             MaxAge = TokenService.RefreshLifetime,
             IsEssential = true,
@@ -257,11 +271,12 @@ public static partial class AuthEndpoints
 
     private static void ClearRefreshCookie(HttpRequest request)
     {
+        var (mode, secure) = CookiePolicy(request);
         request.HttpContext.Response.Cookies.Delete(RefreshCookie, new CookieOptions
         {
             HttpOnly = true,
-            Secure = request.IsHttps,
-            SameSite = SameSiteMode.Strict,
+            Secure = secure,
+            SameSite = mode,
             Path = "/api/auth",
         });
     }

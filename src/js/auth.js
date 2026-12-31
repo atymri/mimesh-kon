@@ -31,7 +31,9 @@ export function clearAuth() {
 }
 
 async function request(path, options = {}) {
-  const res = await fetch(backendUrl() + path, {
+  let res;
+  try {
+    res = await fetch(backendUrl() + path, {
     credentials: 'include',
     ...options,
     headers: {
@@ -39,8 +41,11 @@ async function request(path, options = {}) {
         ? { 'Content-Type': 'application/json' } : {}),
       ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
       ...(options.headers || {}),
-    },
-  });
+      },
+    });
+  } catch (e) {
+    throw new Error('به سرور وصل نشدیم. اینترنتت رو چک کن و دوباره بزن.');
+  }
   let data = null;
   try { data = await res.json(); } catch (e) { /* بدنه خالی */ }
   if (!res.ok) {

@@ -156,3 +156,11 @@ textarea:focus{border-color:var(--teal)}
 
 .me .u{display:block}
 .me .n{display:block}
+
+/* فیلدها و دکمه‌ها در ستون صفحه فشرده نمی‌شوند؛ همه دقیقاً ۵۶ پیکسل‌اند. */
+.btn,input,.sheet button{height:var(--ctl);min-height:var(--ctl);flex:none}
+input{flex:none}
+label,.pw,.hint,.errbox{flex:none}
+.sheet button{padding:0 var(--s4)}
+.link{min-height:var(--ctl);display:flex;align-items:center;justify-content:center;flex:none}
+.codeInput{height:var(--ctl);min-height:var(--ctl);font-size:32px;letter-spacing:10px}
