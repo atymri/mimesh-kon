@@ -101,8 +101,22 @@ test('کارت یک‌اندازه ۴:۳ و انیمیشن‌ها با reduced-m
 
 test('جملهٔ قاضی در انتخاب کارت و انتظار انتخاب قاضی یک اندازهٔ استاندارد است', () => {
   const css = readFileSync(new URL('../src/css/main.css', import.meta.url), 'utf8');
-  assert.match(css, /\.prompt p\{font-size:28px;line-height:1\.4\}/);
+  assert.match(css, /\.prompt p\{font-size:24px;line-height:1\.4\}/);
   assert.doesNotMatch(css, /\.bigPrompt p\{font-size:/);
+});
+
+test('مقیاس تایپوگرافی همهٔ صفحه‌ها یک پله کوچک‌تر است', () => {
+  const css = readFileSync(new URL('../src/css/main.css', import.meta.url), 'utf8');
+  assert.match(css, /body\{[^}]*font-size:15px;line-height:1\.5/);
+  assert.match(css, /\.logo\{font-size:56px/);
+  assert.match(css, /\.tagline\{[^}]*font-size:18px/);
+  assert.match(css, /h1\{font-size:28px/);
+  assert.match(css, /\.btn\{[^}]*font-size:16px/);
+  assert.match(css, /\.btn\.quick\{[^}]*font-size:21px/);
+  assert.match(css, /label\{[^}]*font-size:13px/);
+  assert.match(css, /\.player\{padding:var\(--s2\) 0;font-size:15px\}/);
+  assert.match(css, /\.memeSheet p\{[^}]*font-size:32px/);
+  assert.match(css, /--ctl:56px/);
 });
 
 import { renderHomeIn } from '../src/js/ui.js';
