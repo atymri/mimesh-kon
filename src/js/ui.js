@@ -64,7 +64,7 @@ const pwField = (id, label, value = '', err = '') => `
 
 const collage = (small = false) => `
   <div class="art ${small ? 'small' : ''}" aria-hidden="true">
-    ${COLLAGE.map((c, i) => `<figure class="a${i + 1}"><img src="${cardImg(c)}" alt=""></figure>`).join('')}
+    ${COLLAGE.map((c, i) => `<figure class="a${i + 1}"><img src="${cardImg(c)}" alt="" decoding="async"></figure>`).join('')}
   </div>`;
 
 // QR لینک ورود به همین اتاق؛ اسکنش مستقیم وارد اتاق می‌شود.
@@ -134,7 +134,7 @@ function photoPicker(state) {
   <div class="memePick"><div class="pickGrid">
     ${PROFILE_MEMES.map((m, i) => `
       <button type="button" data-meme="${m}" class="${state.avatarMeme === m && !state.avatarPreview ? 'sel' : ''}"
-        aria-label="پروفایل میم ${fa(i + 1)}"><img src="assets/profile/${m}.jpg" alt=""></button>`).join('')}
+        aria-label="پروفایل میم ${fa(i + 1)}"><img src="assets/profile/${m}.jpg" alt="" loading="lazy" decoding="async"></button>`).join('')}
   </div></div>`;
 }
 
@@ -359,7 +359,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
       body += `${prompt}
       <p class="handNote">دستت ثابته؛ کارتی که می‌فرستی از دستت حذف می‌شه</p>
       <div class="hand ${deal ? 'deal' : ''}">${(S.myHand || []).map((c, i) =>
-        `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" alt=""></button>`).join('')}
+        `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" alt="" loading="lazy" decoding="async"></button>`).join('')}
       </div>
       <button class="btn primary" id="send" style="margin-top:14px" ${selected == null ? 'disabled' : ''}>فرستادن این کارت</button>`;
     } else {
@@ -381,7 +381,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
       <div class="prompt bigPrompt"><p>${esc(S.sentence)}</p></div>
       <div class="judgeGrid ${dealJudge ? 'deal' : ''}">${S.judgingCards.map((c, i) => {
         const owner = c.owner ? playerOf(S, c.owner) : null;
-        const img = `<img src="${cardImg(c.card)}" alt="">`;
+        const img = `<img src="${cardImg(c.card)}" alt="" loading="lazy" decoding="async">`;
         const who = !iAmJudge && owner
           ? `<div class="who" style="--i:${i}">${avatarHtml(owner.avatarUrl)}${esc(owner.name)}${owner.id === me.id ? ' (تو)' : ''}</div>` : '';
         return iAmJudge
@@ -400,7 +400,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
     <div class="mid">
       <div class="memeSheet">
         <p>${esc(S.sentence)}</p>
-        <img src="${cardImg(S.winner.card)}" alt="">
+        <img src="${cardImg(S.winner.card)}" alt="" decoding="async">
       </div>
       <div class="winner">${avatarHtml(w?.avatarUrl)}${esc(w ? w.name : '')} برد!</div>
       <p class="muted center" style="margin-top:var(--s3)">${S.round >= ROUNDS ? 'نتیجهٔ نهایی…' : 'راند بعد…'}</p>

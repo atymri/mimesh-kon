@@ -133,7 +133,15 @@ app.UseAuthorization();
 
 // فرانت از همین بک‌اند سرو می‌شود (wwwroot داخل خروجی publish) تا هم‌مبدأ باشد.
 app.UseDefaultFiles();
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    // عکس کارت‌ها فقط هنگام نیاز گرفته می‌شوند و یک هفته در مرورگر می‌مانند.
+    OnPrepareResponse = ctx =>
+    {
+        if (ctx.Context.Request.Path.StartsWithSegments("/assets"))
+            ctx.Context.Response.Headers.CacheControl = "public,max-age=604800";
+    },
+});
 
 // برای بیدار کردن سرور خوابیده و چک سلامت دیپلوی؛ فرانت قبل از وصل شدن همین را می‌زند.
 app.MapGet("/health", () => Results.Ok(new { ok = true, service = "mimesh-kon" }));

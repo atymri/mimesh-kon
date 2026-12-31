@@ -42,7 +42,7 @@ public class GameTests
         Assert.Equal("host", host.JudgeId);
         Assert.Equal("", host.Sentence); // جمله را قاضی خودش می‌نویسد
         Assert.Equal(10, GameData.HandSize);
-        Assert.True(GameData.CardCount >= 50); // برای ۵ بازیکن با دست ۱۰تایی
+        Assert.True(GameData.CardCount >= 240); // مجموعهٔ دستچین‌شدهٔ بین‌المللی و ایرانی
         Assert.Empty(host.MyHand); // قاضی کارت بازی نمی‌کند
 
         var g1 = rooms.StateForPlayer("g1")!;

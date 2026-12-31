@@ -20,8 +20,8 @@ function lobby3() {
   return S;
 }
 
-test('داده: حداقل ۵۰ کارت تمیز تازه، عکس‌ها فایل واقعی‌اند', () => {
-  assert.ok(CARDS.length >= 50, `فقط ${CARDS.length} کارت`);
+test('داده: ۲۴۲ کارت دستچین‌شده، عکس‌ها فایل واقعی‌اند', () => {
+  assert.ok(CARDS.length >= 240, `فقط ${CARDS.length} کارت`);
   assert.equal(new Set(CARDS.map((c) => c.name)).size, CARDS.length);
   for (const c of CARDS) {
     assert.match(c.img, /^assets\/memes\/[a-z0-9-]+\.jpg$/);
