@@ -231,4 +231,18 @@ public class RoomServiceTests
         var oldRoom = rooms.StateForPlayer("host");
         Assert.Single(oldRoom!.Players);
     }
+
+    [Fact]
+    public void JoinRoom_BruteForceCodeGuessingIsThrottled()
+    {
+        var rooms = ServiceWithCodes("1234");
+        rooms.CreateRoom("host", Id("host", "میزبان"));
+        for (var i = 0; i < 10; i++)
+            Assert.False(rooms.JoinRoom("attacker", "0000", Id("attacker", "مهاجم")).Ok);
+        var blocked = rooms.JoinRoom("attacker", "1234", Id("attacker", "مهاجم"));
+        Assert.False(blocked.Ok);
+        Assert.Contains("یه دقیقه صبر کن", blocked.Error);
+        // اتصال دیگری با کد درست هنوز وارد می‌شود.
+        Assert.True(rooms.JoinRoom("guest", "1234", Id("guest", "مهمان")).Ok);
+    }
 }

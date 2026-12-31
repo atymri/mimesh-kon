@@ -64,13 +64,21 @@ export async function freshToken() {
   return user ? accessToken : null;
 }
 
-export async function refresh() {
-  try {
-    return applyAuth(await request('/api/auth/refresh', { method: 'POST' }));
-  } catch (e) {
-    clearAuth();
-    return null;
-  }
+// رفرش تک‌پروازی است؛ دو فراخوان هم‌زمان یک درخواست می‌فرستند تا چرخش
+// توکن با خودش رقابت نکند و نشست بسته نشود.
+let refreshing = null;
+export function refresh() {
+  refreshing ??= (async () => {
+    try {
+      return applyAuth(await request('/api/auth/refresh', { method: 'POST' }));
+    } catch (e) {
+      clearAuth();
+      return null;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
 }
 
 export async function register({ displayName, username, password, avatarMeme, avatarBlob }) {

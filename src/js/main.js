@@ -65,6 +65,9 @@ themeBtn.setAttribute('aria-label', 'روشن / تاریک');
 function setTheme(dark) {
   document.body.classList.toggle('dark', dark);
   themeBtn.textContent = dark ? '☀' : '☾';
+  themeBtn.setAttribute('aria-pressed', String(dark));
+  document.querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', dark ? '#1b1e2b' : '#FFF6E5');
   localStorage.setItem('mimesh-theme', dark ? 'dark' : 'light');
 }
 setTheme(localStorage.getItem('mimesh-theme') === 'dark'
@@ -104,6 +107,13 @@ function afterAuth() {
   } else home();
 }
 
+// اینتر در فرم‌ها همان دکمهٔ اصلی را می‌زند؛ دکمهٔ «ورود» کیبورد موبایل بی‌اثر نمی‌ماند.
+function enterSubmits() {
+  app.querySelectorAll('input:not([type="file"])').forEach((i) => {
+    i.onkeydown = (e) => { if (e.key === 'Enter') app.querySelector('#submit')?.click(); };
+  });
+}
+
 function showSignup() {
   renderSignup(app, {
     state: signupState, errMsg, errField, busy,
@@ -124,6 +134,7 @@ function showSignup() {
       }
     },
   });
+  enterSubmits();
 }
 
 function showLogin() {
@@ -145,6 +156,7 @@ function showLogin() {
       }
     },
   });
+  enterSubmits();
 }
 
 function showJoin(code) {
@@ -154,6 +166,7 @@ function showJoin(code) {
     onScan: () => { errMsg = ''; startScan(); },
     onBack: () => { errMsg = ''; home(); },
   });
+  enterSubmits();
 }
 
 function joinWithCode(code) {
@@ -203,6 +216,7 @@ function showEdit() {
       }
     },
   });
+  enterSubmits();
 }
 
 function showPassword() {
@@ -224,6 +238,7 @@ function showPassword() {
       }
     },
   });
+  enterSubmits();
 }
 
 // اسکن QR با دوربین؛ اگر دوربین یا اجازه نشد، پیام فارسی واضح و ورود با کد همچنان هست.
@@ -307,8 +322,14 @@ function isHost() {
   return !!(S && S.players.some((p) => p.id === me.id && p.host));
 }
 
+const inFlight = new Set();
 async function act(target, ...args) {
-  if (!conn) return;
+  if (!conn || inFlight.has(target)) return;
+  inFlight.add(target);
+  try { await actInner(target, ...args); } finally { inFlight.delete(target); }
+}
+
+async function actInner(target, ...args) {
   const phaseBefore = S?.phase;
   try {
     // اگر پاسخ سرور نیامد دکمه ساکت نمی‌ماند؛ خطا دیده می‌شود و می‌شود دوباره زد.
@@ -398,14 +419,21 @@ function render() {
       leave,
       draft: (v) => { draft = v; },
       intent: (d) => {
-        if (!conn) return;
-        if (d.t === 'ready') conn.send('ToggleReady');
+        if (!conn || inFlight.has('ToggleReady')) return;
+        if (d.t === 'ready') {
+          inFlight.add('ToggleReady');
+          conn.send('ToggleReady');
+          // پاسخ وضعیت که برسد صفحه از نو ساخته می‌شود؛ تا آن لحظه دابل‌تپ آماده را برنمی‌گرداند.
+          setTimeout(() => inFlight.delete('ToggleReady'), 600);
+        }
       },
       start: () => act('StartGame'),
       again: () => act('PlayAgain'),
       send: () => {
         if (selected == null) return;
         const card = selected;
+        const sendBtn = app.querySelector('#send');
+        if (sendBtn) sendBtn.disabled = true;
         // کارت انتخابی اول پرت می‌شود بالا، بعد ثبت می‌شود؛ با reduced-motion بی‌درنگ.
         const hand = app.querySelector('.hand');
         const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -420,16 +448,20 @@ function render() {
       selectCard: (card) => {
         selected = selected === card ? null : card;
         errMsg = '';
-        app.querySelectorAll('[data-card]').forEach((el) =>
-          el.classList.toggle('sel', +el.dataset.card === selected));
+        app.querySelectorAll('[data-card]').forEach((el) => {
+          el.classList.toggle('sel', +el.dataset.card === selected);
+          el.setAttribute('aria-pressed', String(+el.dataset.card === selected));
+        });
         const btn = app.querySelector('#send');
         if (btn) btn.disabled = selected == null;
       },
       selectSlot: (slot) => {
         judgePick = slot;
         errMsg = '';
-        app.querySelectorAll('[data-slot]').forEach((el) =>
-          el.classList.toggle('sel', +el.dataset.slot === slot));
+        app.querySelectorAll('[data-slot]').forEach((el) => {
+          el.classList.toggle('sel', +el.dataset.slot === slot);
+          el.setAttribute('aria-pressed', String(+el.dataset.slot === slot));
+        });
         const btn = app.querySelector('#pick');
         if (btn) btn.disabled = false;
       },

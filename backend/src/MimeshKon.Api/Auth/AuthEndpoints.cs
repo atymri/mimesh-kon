@@ -31,19 +31,31 @@ public static partial class AuthEndpoints
 
     public static void MapAuth(this WebApplication app)
     {
-        var auth = app.MapGroup("/api/auth").RequireRateLimiting("auth");
+        var auth = app.MapGroup("/api/auth");
 
-        auth.MapPost("/register", RegisterAsync);
-        auth.MapPost("/login", LoginAsync);
-        auth.MapPost("/refresh", RefreshAsync);
-        auth.MapPost("/logout", LogoutAsync);
-        auth.MapGet("/me", MeAsync).RequireAuthorization();
+        auth.MapPost("/register", RegisterAsync).RequireRateLimiting("auth");
+        auth.MapPost("/login", LoginAsync).RequireRateLimiting("auth");
+        auth.MapPost("/refresh", RefreshAsync).RequireRateLimiting("auth-light");
+        auth.MapPost("/logout", LogoutAsync).RequireRateLimiting("auth-light");
+        auth.MapGet("/me", MeAsync).RequireAuthorization().RequireRateLimiting("auth-light");
         auth.MapPut("/profile", UpdateProfileAsync).RequireAuthorization()
-            .DisableAntiforgery();
-        auth.MapPost("/change-password", ChangePasswordAsync).RequireAuthorization();
+            .RequireRateLimiting("auth-light").DisableAntiforgery();
+        auth.MapPost("/change-password", ChangePasswordAsync).RequireAuthorization()
+            .RequireRateLimiting("auth");
 
         app.MapGet("/api/users/{id}/avatar", AvatarAsync);
     }
+
+    // هش ثابت برای یکسان‌سازی زمان پاسخ ورود ناموفق.
+    private const string DummyHash =
+        "AQAAAAEAAYagAAAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==";
+
+    // نویسه‌های کنترلی و جهت‌نما (مثل RLO) از اسم نمایشی حذف می‌شوند تا چیدمان صفحه به‌هم نریزد.
+    private static string CleanName(string? raw) => new string((raw ?? "")
+        .Where(c => !char.IsControl(c) && c is not ('\u202A' or '\u202B' or '\u202C'
+            or '\u202D' or '\u202E' or '\u2066' or '\u2067' or '\u2068' or '\u2069'
+            or '\u200E' or '\u200F' or '\uFEFF'))
+        .ToArray()).Trim();
 
     private static UserDto ToDto(AppUser u) =>
         new(u.Id, u.DisplayName, u.UserName ?? "", u.AvatarUrl, u.AvatarKind, u.AvatarMeme);
@@ -57,7 +69,7 @@ public static partial class AuthEndpoints
         if (!request.HasFormContentType)
             return Error("اطلاعات اکانت کامل نیست.");
         var form = await request.ReadFormAsync();
-        var displayName = (form["displayName"].ToString() ?? "").Trim();
+        var displayName = CleanName(form["displayName"].ToString());
         var username = (form["username"].ToString() ?? "").Trim();
         var password = form["password"].ToString() ?? "";
         var avatarMeme = form["avatarMeme"].ToString();
@@ -95,9 +107,14 @@ public static partial class AuthEndpoints
     {
         var username = (body.Username ?? "").Trim();
         var user = username.Length == 0 ? null : await users.FindByNameAsync(username);
-        // پیام برای نام کاربری ناموجود و رمز اشتباه یکی است تا معلوم نشود کدام اکانت وجود دارد.
-        if (user is null)
+        // پیام برای نام کاربری ناموجود و رمز اشتباه یکی است تا معلوم نشود کدام اکانت وجود دارد؛
+        // برای ناموجود هم یک هش الکی بررسی می‌شود تا زمان پاسخ لو ندهد.
+        if (user is null || (body.Password ?? "").Length > 128)
+        {
+            users.PasswordHasher.VerifyHashedPassword(
+                new AppUser(), DummyHash, body.Password ?? "");
             return Error("نام کاربری یا رمز اشتباهه.", "password", 401);
+        }
         if (await users.IsLockedOutAsync(user))
             return Error("به‌خاطر تلاش‌های ناموفق، حسابت موقتاً قفل شده. چند دقیقه دیگه دوباره بزن.", "password", 423);
         if (!await users.CheckPasswordAsync(user, body.Password ?? ""))
@@ -113,6 +130,7 @@ public static partial class AuthEndpoints
 
     private static async Task<IResult> RefreshAsync(HttpRequest request, TokenService tokens)
     {
+        if (!OriginAllowed(request)) return Error("نشستت تموم شده، دوباره وارد شو.", "", 401);
         var raw = request.Cookies[RefreshCookie];
         var (user, newRaw) = await tokens.RotateRefreshTokenAsync(raw);
         if (user is null || newRaw is null)
@@ -127,6 +145,7 @@ public static partial class AuthEndpoints
 
     private static async Task<IResult> LogoutAsync(HttpRequest request, TokenService tokens)
     {
+        if (!OriginAllowed(request)) return Results.Ok(new { ok = true });
         await tokens.RevokeRefreshTokenAsync(request.Cookies[RefreshCookie]);
         ClearRefreshCookie(request);
         return Results.Ok(new { ok = true });
@@ -145,7 +164,7 @@ public static partial class AuthEndpoints
         if (user is null) return Error("دوباره وارد شو.", "", 401);
         if (!request.HasFormContentType) return Error("اطلاعات کامل نیست.");
         var form = await request.ReadFormAsync();
-        var displayName = (form["displayName"].ToString() ?? "").Trim();
+        var displayName = CleanName(form["displayName"].ToString());
         if (displayName.Length is 0 or > 30) return Error("اسمت رو بنویس.", "displayName");
         var avatarError = await ApplyAvatarAsync(user, form["avatarMeme"].ToString(),
             form.Files.GetFile("avatar"), keepWhenEmpty: form["avatarMeme"].ToString() != "none");
@@ -162,6 +181,8 @@ public static partial class AuthEndpoints
         if (user is null) return Error("دوباره وارد شو.", "", 401);
         if ((body.NewPassword ?? "").Length < 8)
             return Error("رمز جدید باید حداقل ۸ حرف باشد.", "newPassword");
+        if ((body.NewPassword ?? "").Length > 128 || (body.CurrentPassword ?? "").Length > 128)
+            return Error("رمز خیلی طولانیه.", "newPassword");
         var changed = await users.ChangePasswordAsync(user,
             body.CurrentPassword ?? "", body.NewPassword!);
         if (!changed.Succeeded)
@@ -171,11 +192,13 @@ public static partial class AuthEndpoints
         return Results.Ok(new { ok = true });
     }
 
-    private static async Task<IResult> AvatarAsync(string id, AppDbContext db)
+    private static async Task<IResult> AvatarAsync(string id, AppDbContext db, HttpRequest request)
     {
         var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
         if (user?.AvatarData is null || user.AvatarContentType is null)
             return Results.NotFound();
+        // آدرس عکس شمارهٔ نسخه دارد، پس یک هفته کش می‌شود و هر بار از دیتابیس خوانده نمی‌شود.
+        request.HttpContext.Response.Headers.CacheControl = "public,max-age=604800,immutable";
         return Results.File(user.AvatarData, user.AvatarContentType);
     }
 
@@ -239,6 +262,21 @@ public static partial class AuthEndpoints
         SetRefreshCookie(request, raw);
         return Results.Json(new AuthDto(tokens.CreateAccessToken(user),
             (int)TokenService.AccessLifetime.TotalSeconds, ToDto(user)), statusCode: status);
+    }
+
+    // کوکی رفرش روی مبدأ خارجی SameSite=None است؛ درخواست کوکی‌محور فقط از
+    // مبدأ خودمان یا مبدأ مجاز فرانت پذیرفته می‌شود تا سایت دیگری نشست را نچرخاند.
+    private static bool OriginAllowed(HttpRequest request)
+    {
+        var origin = request.Headers.Origin.ToString();
+        if (string.IsNullOrEmpty(origin)) return true;
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
+        if (string.Equals(uri.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var allowed = request.HttpContext.RequestServices
+            .GetRequiredService<IConfiguration>().GetSection("Cors:Origins").Get<string[]>()
+            ?? ["https://atymri.github.io", "http://localhost:8000", "http://127.0.0.1:8000"];
+        return allowed.Contains(origin.TrimEnd('/'), StringComparer.OrdinalIgnoreCase);
     }
 
     // رفرش‌توکن در کوکی HttpOnly است؛ جاوااسکریپت به آن دسترسی ندارد.

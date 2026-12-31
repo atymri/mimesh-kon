@@ -3,7 +3,6 @@
 // عکس پروفایل از حساب کاربری می‌آید؛ بی‌عکس‌ها پیش‌فرض ساده دارند.
 import { cardImg, cardSize, COLLAGE, ROUNDS, MINP } from './data.js';
 import { PROFILE_MEMES } from './auth.js';
-import { playerOf } from './game.js';
 import qrcode from './qr-gen.js';
 import { backendUrl } from './config.js';
 
@@ -17,6 +16,7 @@ export function esc(s) {
   }[c]));
 }
 
+const playerOf = (S, id) => S.players.find((p) => p.id === id);
 const PH = '<span class="ph"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5z"/></svg></span>';
 const EYE = '<svg class="on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><svg class="off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 3.7M6.6 6.9A16.9 16.9 0 0 0 2 12s3.5 7 10 7c1.5 0 2.9-.4 4.1-1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
 const CAM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>';
@@ -38,7 +38,7 @@ const confetti = () => {
   return `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) =>
     `<i style="left:${(i * 37) % 100}%;background:${colors[i % 4]};--dx:${((i * 53) % 90) - 45}px;animation-delay:${(i % 9) * 90}ms"></i>`).join('')}</div>`;
 };
-const errBox = (errMsg) => (errMsg ? `<div class="errbox">${esc(errMsg)}</div>` : '');
+const errBox = (errMsg) => (errMsg ? `<div class="errbox" role="alert">${esc(errMsg)}</div>` : '');
 const on = (app, id, fn) => { const el = app.querySelector(id); if (el) el.onclick = fn; };
 
 function wireEyes(app) {
@@ -55,10 +55,11 @@ function wireEyes(app) {
 
 const pwField = (id, label, value = '', err = '') => `
   <label for="${id}">${label}</label>
-  <div class="pw"><input id="${id}" class="${err ? 'err' : ''}" type="password" value="${esc(value)}"
-    dir="ltr" style="text-align:left" autocomplete="${id === 'password' ? 'current-password' : 'new-password'}">
+  <div class="pw"><input id="${id}" class="${err ? 'invalid' : ''}" type="password" value="${esc(value)}"
+    dir="ltr" style="text-align:left" autocomplete="${id === 'password' ? 'current-password' : 'new-password'}"
+    ${err ? `aria-invalid="true" aria-describedby="${id}-err"` : ''}>
   <button type="button" class="eye" aria-label="نمایش رمز">${EYE}</button></div>
-  ${err ? `<p class="hint error">${esc(err)}</p>` : ''}`;
+  ${err ? `<p class="hint error" id="${id}-err">${esc(err)}</p>` : ''}`;
 
 const collage = (small = false) => `
   <div class="art ${small ? 'small' : ''}" aria-hidden="true">
@@ -137,7 +138,7 @@ function photoPicker(state) {
   <div class="memePick"><div class="pickGrid">
     ${PROFILE_MEMES.map((m, i) => `
       <button type="button" data-meme="${m}" class="${state.avatarMeme === m && !state.avatarPreview ? 'sel' : ''}"
-        aria-label="پروفایل میم ${fa(i + 1)}"><img src="assets/profile/${m}.jpg" alt="" loading="lazy" decoding="async"></button>`).join('')}
+        aria-pressed="${state.avatarMeme === m && !state.avatarPreview}" aria-label="پروفایل میم ${fa(i + 1)}"><img src="assets/profile/${m}.jpg" alt="" loading="lazy" decoding="async"></button>`).join('')}
   </div></div>`;
 }
 
@@ -159,9 +160,11 @@ export function renderSignup(app, { state, errMsg, errField, busy, onSubmit, onL
   <label for="displayName">اسم</label>
   <input id="displayName" maxlength="30" value="${esc(state.displayName)}" autocomplete="name">
   <label for="username">نام کاربری</label>
-  <input id="username" class="${errField === 'username' ? 'err' : ''}" maxlength="24"
-    value="${esc(state.username)}" dir="ltr" style="text-align:left" autocomplete="username">
-  ${errField === 'username' ? `<p class="hint error">${esc(errMsg)}</p>` : ''}
+  <input id="username" class="${errField === 'username' ? 'invalid' : ''}" maxlength="24"
+    value="${esc(state.username)}" dir="ltr" style="text-align:left" autocomplete="username"
+    autocapitalize="off" autocorrect="off" spellcheck="false"
+    ${errField === 'username' ? 'aria-invalid="true" aria-describedby="username-err"' : ''}>
+  ${errField === 'username' ? `<p class="hint error" id="username-err">${esc(errMsg)}</p>` : ''}
   ${pwField('password', 'رمز', state.password, errField === 'password' ? errMsg : '')}
   ${errField !== 'password' ? '<p class="hint">حداقل ۸ حرف.</p>' : ''}
   ${errMsg && !errField ? errBox(errMsg) : ''}
@@ -186,7 +189,7 @@ export function renderLogin(app, { state, errMsg, busy, onSubmit, onSignup }) {
   <p class="tagline">دوباره سلام! 👋</p>
   <label for="username" style="margin-top:var(--s10)">نام کاربری</label>
   <input id="username" maxlength="24" value="${esc(state.username)}" dir="ltr"
-    style="text-align:left" autocomplete="username">
+    style="text-align:left" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false">
   ${pwField('password', 'رمز', state.password, errMsg)}
   <div class="spacer"></div>
   <button class="btn primary" id="submit" ${busy ? 'disabled' : ''}>${busy ? 'داریم وارد می‌شیم…' : 'ورود'}</button>
@@ -295,7 +298,7 @@ export function renderChangePassword(app, { state, errMsg, errField, busy, onSub
 export function renderConnecting(app, title, onCancel) {
   app.innerHTML = `
   <div class="small-logo">میمش <b>کن!</b></div>
-  <p class="status" id="conn-status" style="margin-top:40px">${esc(title)}</p>
+  <p class="status" id="conn-status" role="status" style="margin-top:40px">${esc(title)}</p>
   <div class="spacer"></div>
   <button class="btn ghost" id="conn-cancel">بی‌خیال، برگرد</button>`;
   on(app, '#conn-cancel', onCancel);
@@ -329,22 +332,20 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   if (S.phase === 'searching') {
     body += `
     <div class="mid">
-      <h1 class="centerTitle">داریم بازیکن پیدا می‌کنیم…</h1>
+      <h1 class="centerTitle waitPulse">داریم بازیکن پیدا می‌کنیم…</h1>
       <div class="searchList" style="margin-top:var(--s8)">${S.players.filter((p) => p.connected).map((p) =>
         playerRow(p, me, p.id === me.id ? '<span class="st">تو</span>' : '<span class="st">اومد ✓</span>', true, fresh.has(p.id))).join('')}
       </div>
-      <p class="status waitPulse">یه لحظه صبر کن…</p>
     </div>
     <button class="btn ghost" id="leave">بی‌خیال، برگرد</button>`;
   } else if (S.phase === 'lobby' && S.quick) {
     const ps = S.players.filter((p) => p.connected);
     body += `
     <div class="mid">
-      <h1 class="centerTitle">همه اومدن!</h1>
+      <h1 class="centerTitle waitPulse">همه اومدن!</h1>
       <div class="searchList" style="margin-top:var(--s8)">${ps.map((p) => playerRow(p, me,
         `<span class="st ${p.ready ? '' : 'wait'}">${p.ready ? 'آماده ✓' : 'منتظریم…'}</span>`, true, fresh.has(p.id))).join('')}
       </div>
-      <p class="status waitPulse">بازی داره شروع می‌شه…</p>
     </div>
     <button class="btn ghost" id="leave">ترک بازی</button>`;
   } else if (S.phase === 'lobby') {
@@ -357,19 +358,19 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
       `<span class="st ${p.ready ? '' : 'wait'}">${p.ready ? 'آماده ✓' : 'منتظریم…'}</span>`, false, fresh.has(p.id))).join('')}
     </div>
     ${ps.length < MINP || notReady.length
-      ? `<p class="status">${ps.length < MINP
+      ? `<p class="status" role="status">${ps.length < MINP
         ? `برای شروع حداقل ${fa(MINP)} نفر لازمه؛ QR رو بده دوستات اسکن کنن.`
         : `منتظر آماده شدن ${notReady.map((p) => esc(p.name)).join('، ')} هستیم.`}</p>` : ''}
     <div class="spacer"></div>
     ${isHost
       ? '<button class="btn red" id="start">شروع بازی</button>'
-      : `<button class="btn primary" id="ready">${playerOf(S, me.id)?.ready ? 'آماده نیستم' : 'آماده‌ام'}</button>`}
+      : `<button class="btn primary" id="ready" aria-pressed="${!!playerOf(S, me.id)?.ready}">${playerOf(S, me.id)?.ready ? 'آماده نیستم' : 'آماده‌ام'}</button>`}
     <button class="btn ghost" id="leave">ترک اتاق</button>`;
   } else if (S.phase === 'writing') {
     body += iAmJudge ? `
     <div class="mid">
       <h1>جمله‌ت رو بنویس 👑</h1>
-      <textarea id="sentence" maxlength="140" placeholder="یه جملهٔ بامزه بنویس…">${esc(draft || '')}</textarea>
+      <textarea id="sentence" maxlength="140" aria-label="جملهٔ قاضی" placeholder="یه جملهٔ بامزه بنویس…">${esc(draft || '')}</textarea>
       <button class="btn primary" id="send-sentence">ثبت جمله</button>
     </div>`
       : `
@@ -385,7 +386,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
       <p class="handNote">کارت خنده‌دارتر رو انتخاب کن</p>
       <div class="hand ${animate ? 'deal' : ''}">${[0, 1].map((col) =>
         `<div class="handCol">${(S.myHand || []).map((c, i) => [c, i]).filter(([, i]) => i % 2 === col)
-          .map(([c, i]) => `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" ${cardSize(c)} alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`).join('')}
+          .map(([c, i]) => `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-pressed="${selected === c}" aria-label="کارت ${fa(i + 1)}"><img src="${cardImg(c)}" ${cardSize(c)} alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`).join('')}
       </div>
       <button class="btn primary" id="send" style="margin-top:14px" ${selected == null ? 'disabled' : ''}>فرستادن این کارت</button>`;
     } else {
@@ -408,14 +409,14 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
         const who = !iAmJudge && owner
           ? `<div class="who" style="--i:${i}">${avatarHtml(owner.avatarUrl)}${esc(owner.name)}${owner.id === me.id ? ' (تو)' : ''}</div>` : '';
         return iAmJudge
-          ? `<button class="meme uniform ${judgePick === c.slot ? 'sel' : ''}" data-slot="${c.slot}" style="--i:${i}" aria-label="کارت ناشناس">${img}</button>`
+          ? `<button class="meme uniform ${judgePick === c.slot ? 'sel' : ''}" data-slot="${c.slot}" style="--i:${i}" aria-pressed="${judgePick === c.slot}" aria-label="کارت ناشناس ${fa(i + 1)}">${img}</button>`
           : `<div class="sentCard" style="--i:${i}"><div class="meme uniform">${img}</div>${who}</div>`;
       }).join('')}
       </div>
     </div>
     ${iAmJudge
       ? `<button class="btn primary" id="pick" ${judgePick == null ? 'disabled' : ''}>همینه</button>`
-      : '<p class="status waitPulse">قاضی داره انتخاب می‌کنه…</p>'}`;
+      : '<p class="status waitPulse" role="status">قاضی داره انتخاب می‌کنه…</p>'}`;
   } else if (S.phase === 'result') {
     // نتیجه خود میم واقعی است: جملهٔ قاضی با لاله‌زار روی صفحهٔ سفید بالای تصویر برنده.
     const w = playerOf(S, S.winner.owner);

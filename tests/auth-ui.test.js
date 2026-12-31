@@ -281,3 +281,35 @@ test('ثبت جمله مقدار تکست‌باکس را می‌فرستد و �
   // راند تازه draft جملهٔ قبلی را نگه نمی‌دارد.
   assert.match(main, /if \(!S \|\| S\.round !== state\.round\) draft = ''/);
 });
+
+test('کارت‌ها برای صفحه‌خوان اسم شماره‌دار و وضعیت انتخاب دارند', () => {
+  const players = [
+    { id: '1', name: 'قاضی', username: 'judge', avatarUrl: null, ready: true, host: true, connected: true, score: 0 },
+    { id: '2', name: 'مینا', username: 'mina', avatarUrl: null, ready: true, host: false, connected: true, score: 0 },
+  ];
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [], classList: { toggle() {} } };
+  renderGame(app, {
+    S: { phase: 'submit', code: '7777', judgeId: '1', round: 1, sentence: 'وقتی…', players, submitted: [], judgingCards: [], myHand: [0, 1, 2] },
+    me: { id: '2' }, isHost: false, selected: 1, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.match(app.innerHTML, /aria-label="کارت ۱"/);
+  assert.match(app.innerHTML, /aria-label="کارت ۲"[^>]*|aria-pressed="true" aria-label="کارت ۲"/);
+  assert.equal((app.innerHTML.match(/aria-pressed="true"/g) || []).length, 1);
+  renderGame(app, {
+    S: { phase: 'judging', code: '7777', judgeId: '2', round: 1, sentence: 'وقتی…', players, submitted: ['1'],
+      judgingCards: [{ slot: 0, card: 0, owner: null }, { slot: 1, card: 1, owner: null }], myHand: [] },
+    me: { id: '2' }, isHost: false, selected: null, judgePick: 1, errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.match(app.innerHTML, /aria-label="کارت ناشناس ۱"/);
+  assert.match(app.innerHTML, /aria-label="کارت ناشناس ۲"/);
+});
+
+test('فیلد ۱۶ پیکسل است، شبکهٔ پروفایل در گوشی باریک سرریز نمی‌کند و خطا اعلام می‌شود', () => {
+  const css = readFileSync(new URL('../src/css/main.css', import.meta.url), 'utf8');
+  const ui = readFileSync(new URL('../src/js/ui.js', import.meta.url), 'utf8');
+  assert.match(css, /input\{height:var\(--ctl\)[^}]*font-size:16px/);
+  assert.match(css, /\.pickGrid\{display:grid;grid-template-columns:repeat\(5,1fr\)/);
+  assert.match(ui, /class="errbox" role="alert"/);
+  assert.doesNotMatch(css, /input:focus\{[^}]*outline:none/);
+});

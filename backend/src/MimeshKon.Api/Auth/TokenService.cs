@@ -17,9 +17,19 @@ public sealed class TokenService(IConfiguration config, IWebHostEnvironment env,
     public static readonly TimeSpan AccessLifetime = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(30);
 
-    private SymmetricSecurityKey? _key;
+    // کلید در کل پروسه یکی است؛ نمونهٔ جدا برای هر درخواست یعنی خواندن فایل هر بار
+    // و در اولین اجرا دو کلید متفاوت و توکن‌های نامعتبر.
+    private static SymmetricSecurityKey? _sharedKey;
+    private static readonly object KeyGate = new();
 
-    public SymmetricSecurityKey SigningKey => _key ??= LoadKey();
+    public SymmetricSecurityKey SigningKey
+    {
+        get
+        {
+            if (_sharedKey is not null) return _sharedKey;
+            lock (KeyGate) return _sharedKey ??= LoadKey();
+        }
+    }
 
     private SymmetricSecurityKey LoadKey()
     {
@@ -85,16 +95,21 @@ public sealed class TokenService(IConfiguration config, IWebHostEnvironment env,
         if (stored is null) return (null, null);
         if (stored.RevokedUtc is not null)
         {
-            var all = await db.RefreshTokens
-                .Where(t => t.UserId == stored.UserId && t.RevokedUtc == null).ToListAsync();
-            foreach (var t in all) t.RevokedUtc = DateTimeOffset.UtcNow;
-            await db.SaveChangesAsync();
-            return (null, null);
+            // دو رفرش هم‌زمان (دو تب) توکن قبلی را دوبار می‌فرستند؛ در پنجرهٔ کوتاه
+            // این چرخش هم‌زمان است، نه دزدی، و نباید همهٔ نشست‌ها بسته شوند.
+            if (DateTimeOffset.UtcNow - stored.RevokedUtc.Value > TimeSpan.FromSeconds(10))
+            {
+                var all = await db.RefreshTokens
+                    .Where(t => t.UserId == stored.UserId && t.RevokedUtc == null).ToListAsync();
+                foreach (var t in all) t.RevokedUtc = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync();
+                return (null, null);
+            }
         }
         if (stored.ExpiresUtc < DateTimeOffset.UtcNow) return (null, null);
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == stored.UserId);
         if (user is null) return (null, null);
-        stored.RevokedUtc = DateTimeOffset.UtcNow;
+        stored.RevokedUtc ??= DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
         return (user, await CreateRefreshTokenAsync(user));
     }

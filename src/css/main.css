@@ -1,17 +1,17 @@
-@font-face{font-family:Lalezar;src:url(../../assets/fonts/lalezar.woff2) format('woff2');font-weight:400}
-@font-face{font-family:Vazirmatn;src:url(../../assets/fonts/vazirmatn-400.woff2) format('woff2');font-weight:400}
-@font-face{font-family:Vazirmatn;src:url(../../assets/fonts/vazirmatn-700.woff2) format('woff2');font-weight:700}
-@font-face{font-family:Vazirmatn;src:url(../../assets/fonts/vazirmatn-900.woff2) format('woff2');font-weight:900}
+@font-face{font-family:Lalezar;src:url(../../assets/fonts/lalezar.woff2) format('woff2');font-display:swap;font-weight:400}
+@font-face{font-family:Vazirmatn;src:url(../../assets/fonts/vazirmatn-400.woff2) format('woff2');font-display:swap;font-weight:400}
+@font-face{font-family:Vazirmatn;src:url(../../assets/fonts/vazirmatn-700.woff2) format('woff2');font-display:swap;font-weight:700}
+@font-face{font-family:Vazirmatn;src:url(../../assets/fonts/vazirmatn-900.woff2) format('woff2');font-display:swap;font-weight:900}
 /* موکاپ تأییدشدهٔ بازطراحی: کرم روشن، قرمز فقط لهجه، متن حداقل.
    دارک سرمه‌ای تیره است، نه قهوه‌ای و نه مشکی خالی. */
-:root{--bg:#FFF6E5;--ink:#1d1a16;--muted:#6b6257;--surface:#fff;--line:#e3d7bd;--yellow:#FFD23F;--teal:#0a8a7d;--red:#E63946;--purple:#7B5EA7;--err-bg:#fde8e9;--err-ink:#9c1c28}
+:root{--bg:#FFF6E5;--ink:#1d1a16;--muted:#6b6257;--surface:#fff;--line:#e3d7bd;--yellow:#FFD23F;--teal:#06705f;--red:#C81E2B;--purple:#7B5EA7;--err-bg:#fde8e9;--err-ink:#9c1c28}
 body.dark{--bg:#1b1e2b;--ink:#f2f0e9;--muted:#a7abc0;--surface:#262b3d;--line:#3a415c;--yellow:#FFD23F;--teal:#2EC4B6;--red:#FF6B6B;--purple:#B79CED;--err-bg:#3d2430;--err-ink:#ffb3ba}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:Vazirmatn,system-ui,sans-serif;font-size:15px;line-height:1.5;background:var(--bg);color:var(--ink);min-height:100dvh}
 .wrap{max-width:430px;margin:0 auto;padding:24px 20px;height:100dvh;overflow-y:auto;display:flex;flex-direction:column;position:relative}
 button{font:inherit;cursor:pointer}
 button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
-.toggle{position:fixed;top:18px;left:max(18px,calc(50% - 197px));width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px;z-index:5;padding:0}
+.toggle{position:fixed;top:max(18px,env(safe-area-inset-top));left:max(18px,calc(50% - 197px));width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--surface);color:var(--ink);font-size:17px;z-index:5;padding:0}
 .logo{font-family:Lalezar,sans-serif;font-size:68px;line-height:1.15;text-align:center;margin-top:18px;transform:rotate(-2deg)}
 .logo b{font-family:Lalezar,sans-serif;color:var(--red);font-weight:400}
 .tagline{text-align:center;font-size:18px;font-weight:900;margin:6px 0 0}
@@ -28,14 +28,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .btn{display:block;width:100%;padding:17px;border:none;border-radius:14px;background:var(--surface);color:var(--ink);font-size:17px;font-weight:900;text-align:center;margin-bottom:12px}
 .btn.primary{background:var(--yellow);color:#1d1a16}
 .btn.red{background:var(--red);color:#fff}
+body.dark .btn.red{color:#1d1a16}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.ghost{background:none;color:var(--muted);font-size:15px;padding:10px}
 .spacer{flex:1}
 h1{font-family:Lalezar,sans-serif;font-size:34px;font-weight:400;margin:0;padding-left:54px}
 input{width:100%;font:inherit;font-size:16px;font-weight:700;padding:15px 16px;border:2px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);margin-bottom:12px}
 input::placeholder{color:var(--muted)}
-input.code{direction:ltr;text-align:center;font-size:26px;letter-spacing:10px;font-weight:900}
-.err{background:var(--err-bg);color:var(--err-ink);border-radius:12px;padding:12px 14px;font-weight:800;margin-bottom:14px}
 .qrbox{background:#fff;border-radius:18px;padding:18px 18px 8px;margin:22px 0 8px}
 .qr{width:190px;height:190px;display:block;margin:0 auto}
 .code{font-family:Lalezar,sans-serif;font-size:40px;text-align:center;letter-spacing:8px;color:#1d1a16;direction:ltr}
@@ -60,11 +59,9 @@ textarea::placeholder{color:var(--muted)}
 .handCol{flex:1;min-width:0;display:flex;flex-direction:column}
 .meme{display:block;width:100%;padding:0;text-align:initial;border:2px solid var(--line);border-radius:12px;overflow:hidden;break-inside:avoid;margin-bottom:8px;background:var(--surface);color:var(--ink)}
 .meme>img{width:100%;height:auto;display:block;pointer-events:none}
-.meme.sel{border:4px solid var(--teal)}
+.meme.sel{border-color:var(--teal);box-shadow:0 0 0 2px var(--teal)}
 .who{display:flex;align-items:center;gap:8px;padding:7px 10px;font-weight:900;font-size:14px}
 .who img{width:32px;height:32px;border-radius:50%;background:#fff}
-.crown{font-size:48px;transform:rotate(-8deg)}
-.win{width:262px;margin:18px auto}
 .muted{color:var(--muted);font-weight:700}
 .status{color:var(--muted);font-weight:800;text-align:center;margin:14px 0}
 .rank{display:flex;align-items:center;gap:12px;padding:12px 2px;border-bottom:1px solid var(--line);font-weight:900;font-size:17px}
@@ -72,7 +69,6 @@ textarea::placeholder{color:var(--muted)}
 .rank .pts{margin-right:auto;font-family:Lalezar,sans-serif;font-size:28px}
 .rank.first{font-size:21px}
 .rank.first img{width:64px;height:64px;outline:4px solid var(--yellow)}
-video.scan{width:100%;border-radius:16px;background:#000;aspect-ratio:1;object-fit:cover;margin:18px 0}
 .small-logo{font-family:Lalezar,sans-serif;font-size:36px;text-align:center;margin-top:60px;transform:rotate(-2deg)}
 .small-logo b{font-family:Lalezar,sans-serif;color:var(--red);font-weight:400}
 
@@ -80,7 +76,7 @@ video.scan{width:100%;border-radius:16px;background:#000;aspect-ratio:1;object-f
    مقیاس تایپوگرافی یک پله کوچک‌تر شد: لوگو ۵۶، تیتر ۲۸، جملهٔ قاضی ۲۴،
    دکمه ۱۶، متن بدنه ۱۵ و متن کوچک ۱۲ تا ۱۳؛ ارتفاع کنترل‌ها همان ۵۶ می‌ماند. */
 :root{--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s10:40px;--r:16px;--ctl:56px}
-.wrap{padding:var(--s5);scrollbar-width:none}
+.wrap{padding:var(--s5);padding-top:max(var(--s5),env(safe-area-inset-top));padding-bottom:max(var(--s5),env(safe-area-inset-bottom));scrollbar-width:none}
 .wrap::-webkit-scrollbar{display:none}
 .logo{font-size:56px;margin-top:var(--s6)}
 .tagline mark,.prompt mark{background:var(--yellow);color:#1d1a16;padding:0 6px;border-radius:6px}
@@ -91,11 +87,11 @@ video.scan{width:100%;border-radius:16px;background:#000;aspect-ratio:1;object-f
 .btn{display:flex;align-items:center;justify-content:center;height:var(--ctl);flex:none;border-radius:var(--r);font-size:16px;margin-bottom:var(--s3);padding:0 var(--s4)}
 h1{font-size:28px;line-height:1.3;padding-left:0}
 label{display:block;font-weight:900;font-size:13px;margin:var(--s5) 0 var(--s2)}
-input{height:var(--ctl);padding:0 var(--s4);border-radius:var(--r);font-size:15px;margin-bottom:0}
-input:focus{border-color:var(--teal);outline:none}
-input.err{border-color:var(--red)}
+input{height:var(--ctl);padding:0 var(--s4);border-radius:var(--r);font-size:16px;margin-bottom:0}
+input:focus{border-color:var(--teal)}
+input.invalid{border-color:var(--red)}
 .hint{font-size:13px;line-height:1.7;font-weight:700;color:var(--muted);margin:var(--s2) 0 0}
-.hint.error{color:var(--red)}
+.hint.error{color:var(--err-ink)}
 .pw{position:relative}
 .pw input{padding-left:60px;letter-spacing:2px}
 .pw .eye{position:absolute;left:6px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:none;border-radius:12px;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;padding:0}
@@ -104,7 +100,7 @@ input.err{border-color:var(--red)}
 .pw .eye.shown .on{display:none}
 .pw .eye.shown .off{display:block}
 .link{display:block;width:100%;text-align:center;font-weight:900;font-size:15px;color:var(--ink);padding:var(--s3) 0;background:none;border:none}
-.errbox{background:var(--surface);border:2px solid var(--red);color:var(--red);border-radius:var(--r);padding:var(--s3) var(--s4);font-weight:800;margin-bottom:var(--s4)}
+.errbox{background:var(--surface);border:2px solid var(--red);color:var(--err-ink);border-radius:var(--r);padding:var(--s3) var(--s4);font-weight:800;margin-bottom:var(--s4)}
 .photoCenter{display:flex;flex-direction:column;align-items:center;gap:var(--s2);margin-top:var(--s4)}
 .photoCenter .opt{color:var(--muted);font-weight:700;font-size:13px}
 .photoPick{position:relative;width:96px;height:96px;flex:none;border:none;background:none;padding:0}
@@ -112,9 +108,9 @@ input.err{border-color:var(--red)}
 .photoPick .cam{position:absolute;bottom:0;left:0;width:36px;height:36px;border-radius:50%;background:var(--yellow);color:#1d1a16;display:flex;align-items:center;justify-content:center;border:3px solid var(--bg)}
 .photoPick .cam svg{width:18px;height:18px}
 .memePick{margin-top:var(--s4)}
-.pickGrid{display:grid;grid-template-columns:repeat(5,56px);gap:var(--s3);justify-content:space-between}
-.pickGrid button{position:relative;width:56px;height:56px;padding:0;border:none;border-radius:50%;background:var(--surface)}
-.pickGrid img{width:56px;height:56px;border-radius:50%;object-fit:cover;display:block}
+.pickGrid{display:grid;grid-template-columns:repeat(5,1fr);gap:var(--s3)}
+.pickGrid button{position:relative;width:100%;max-width:56px;aspect-ratio:1;justify-self:center;padding:0;border:none;border-radius:50%;background:var(--surface)}
+.pickGrid img{width:100%;height:100%;border-radius:50%;object-fit:cover;display:block}
 .pickGrid button.sel{box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--teal)}
 .pickGrid button.sel::after{content:"✓";position:absolute;bottom:-2px;left:-2px;width:20px;height:20px;border-radius:50%;background:var(--teal);color:#fff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid var(--bg)}
 .me{display:flex;align-items:center;gap:var(--s3);margin-top:var(--s3);padding-left:56px;background:none;border:none;color:var(--ink);text-align:right;width:100%}
@@ -136,7 +132,7 @@ input.err{border-color:var(--red)}
    از تیتر صفحه کوچک‌تر است تا کارت‌ها کانون صفحه بمانند. */
 .prompt p{font-size:24px;line-height:1.4}
 .bigav{object-fit:cover;border:4px solid var(--surface);background:var(--surface)}
-textarea{height:176px;border-radius:var(--r);padding:var(--s4);font-size:18px;line-height:1.7;margin:var(--s6) 0 var(--s4);outline:none}
+textarea{height:176px;border-radius:var(--r);padding:var(--s4);font-size:18px;line-height:1.7;margin:var(--s6) 0 var(--s4)}
 textarea:focus{border-color:var(--teal)}
 .memeSheet{background:#fff;color:#1d1a16;overflow:hidden;box-shadow:0 12px 28px rgba(0,0,0,.16)}
 .memeSheet p{font-family:Lalezar,sans-serif;font-size:32px;line-height:1.4;text-align:center;padding:var(--s6) var(--s5);margin:0;overflow-wrap:anywhere}
@@ -181,19 +177,20 @@ label,.pw,.hint,.errbox{flex:none}
 @keyframes sent-in{from{opacity:0;transform:translateY(-16px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
 @keyframes deal{from{opacity:0;transform:translateY(46px) rotate(var(--r,3deg)) scale(.92)}to{opacity:1;transform:none}}
-.hand.deal .meme{animation:deal .55s var(--spring) both;animation-delay:calc(var(--i)*55ms)}
-.judgeGrid.deal .meme.uniform,.judgeGrid.deal .sentCard{animation:deal .55s var(--spring) both;animation-delay:calc(var(--i)*110ms)}
-.wrap.enter .judgeGrid .who{animation:who-in .45s var(--spring) both;animation-delay:calc(300ms + var(--i)*110ms)}
+.hand.deal .meme{animation:deal .45s var(--spring) both;animation-delay:calc(var(--i)*40ms)}
+.judgeGrid.deal .meme.uniform,.judgeGrid.deal .sentCard{animation:deal .45s var(--spring) both;animation-delay:calc(var(--i)*60ms)}
+.wrap.enter .judgeGrid .who{animation:who-in .45s var(--spring) both;animation-delay:calc(240ms + var(--i)*60ms)}
 @keyframes who-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .hand .meme,.judgeGrid .meme{transition:transform .3s var(--spring),border-color .2s,box-shadow .3s,opacity .3s}
 .hand .meme:active,.judgeGrid button.meme:active{transform:scale(.97)}
-.hand .meme.sel,.judgeGrid .meme.sel{transform:scale(1.035) rotate(-.6deg);box-shadow:0 10px 24px rgba(10,138,125,.28);position:relative;z-index:2}
+.hand .meme.sel,.judgeGrid .meme.sel{transform:scale(1.035) rotate(-.6deg);box-shadow:0 0 0 2px var(--teal),0 10px 24px rgba(6,112,95,.28);position:relative;z-index:2}
 .hand.sending .meme{opacity:.35}
-.hand.sending .meme.sel{opacity:1;animation:fly .6s var(--out) both}
+.hand.sending .meme.sel{opacity:1;animation:fly .48s var(--out) both}
 @keyframes fly{40%{transform:translateY(-26px) scale(1.06) rotate(-2deg)}to{transform:translateY(-190px) scale(.7) rotate(4deg);opacity:0}}
 .btn{transition:transform .18s var(--spring),opacity .2s}
 .btn:active:not(:disabled){transform:scale(.955)}
-.link:active,.toggle:active{transform:scale(.94)}
+.link,.me,.sheet button,.photoPick,.pickGrid button,.pw .eye{transition:transform .18s var(--spring)}
+.link:active,.toggle:active,.me:active,.sheet button:active,.photoPick:active,.pickGrid button:active,.pw .eye:active{transform:scale(.96)}
 .toggle{transition:transform .25s var(--spring)}
 .waitPulse{animation:wait-pulse 1.6s ease-in-out infinite}
 @keyframes wait-pulse{0%,100%{opacity:.55}50%{opacity:1}}
@@ -221,3 +218,5 @@ label,.pw,.hint,.errbox{flex:none}
 
 /* لنگر اسکرول مرورگر هنگام لود عکس‌ها جای دست را جابه‌جا نمی‌کند. */
 .wrap,.hand{overflow-anchor:none}
+
+.player,.rank,.winner,.me .n{overflow-wrap:anywhere}

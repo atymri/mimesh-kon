@@ -64,6 +64,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
             ClockSkew = TimeSpan.FromSeconds(30),
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = tokens.SigningKey,
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
             NameClaimType = ClaimTypes.Name,
         };
         // SignalR توکن را در کوئری access_token می‌فرستد، چون هدر در WebSocket نمی‌شود.
@@ -81,7 +82,8 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
     });
 builder.Services.AddAuthorization();
 
-// محدودیت نرخ روی ورود و ثبت‌نام، جدا برای هر IP.
+// محدودیت نرخ جدا برای هر IP: ورود و ثبت‌نام سخت‌گیرانه‌تر، بقیهٔ حساب سبک‌تر
+// تا رفرش نشست و پروفایل روی IP مشترک (دانشگاه، NAT) قفل نشوند.
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -91,6 +93,15 @@ builder.Services.AddRateLimiter(options =>
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0,
+            }));
+    options.AddPolicy("auth-light", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 240,
                 Window = TimeSpan.FromMinutes(5),
                 QueueLimit = 0,
             }));
@@ -125,7 +136,18 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     db.Database.EnsureCreated();
+    // WAL و انتظار قفل: نوشتن هم‌زمان رفرش‌توکن‌ها روی SQLite خطای «database is locked» ندهد.
+    db.Database.ExecuteSqlRaw("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
 }
+
+// هدرهای امنیتی پایه: عکس آپلودی به‌عنوان HTML خوانده نشود و صفحه داخل قاب سایت دیگری نرود.
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    context.Response.Headers["Referrer-Policy"] = "same-origin";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    await next();
+});
 
 app.UseCors("frontend");
 app.UseRateLimiter();

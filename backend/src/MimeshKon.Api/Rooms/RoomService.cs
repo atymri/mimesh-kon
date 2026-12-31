@@ -17,6 +17,8 @@ public sealed class RoomService
     private readonly object _gate = new();
     private readonly Dictionary<string, Room> _roomsByCode = new();
     private readonly Dictionary<string, string> _roomCodeByPlayerId = new();
+    // تلاش ناموفق ورود با کد، برای هر اتصال: کد چهاررقمی با حدس پشت‌سرهم پیدا نشود.
+    private readonly Dictionary<string, (int Count, DateTimeOffset Since)> _joinFails = new();
     private readonly Func<string> _newCode;
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<int, int> _nextInt; // عدد تصادفی در [0, max)
@@ -256,8 +258,18 @@ public sealed class RoomService
 
         lock (_gate)
         {
+            if (_joinFails.TryGetValue(playerId, out var fails)
+                && _now() - fails.Since < TimeSpan.FromMinutes(1) && fails.Count >= 10)
+                return RoomResultDto.Fail("زیادی کد اشتباه زدی؛ یه دقیقه صبر کن و دوباره بزن.");
             if (!_roomsByCode.TryGetValue(cleanCode, out var room) || room.Quick)
+            {
+                var now = _now();
+                _joinFails[playerId] = _joinFails.TryGetValue(playerId, out var f)
+                    && now - f.Since < TimeSpan.FromMinutes(1)
+                    ? (f.Count + 1, f.Since) : (1, now);
                 return RoomResultDto.Fail("اتاقی با این کد پیدا نشد. کد رو چک کن و دوباره بزن.");
+            }
+            _joinFails.Remove(playerId);
 
             // همان حساب اگر قبلاً در اتاق بوده، به جای خودش برمی‌گردد (وصل شدن دوباره).
             var existing = room.Players.FirstOrDefault(p => p.UserId == identity.UserId);
@@ -361,7 +373,11 @@ public sealed class RoomService
                 return RoomResultDto.Fail("الان وقت نوشتن جمله نیست.");
             if (playerId != room.JudgeId)
                 return RoomResultDto.Fail("فقط قاضی جمله رو می‌نویسه.");
-            var clean = (text ?? "").Trim();
+            var clean = new string((text ?? "")
+                .Where(c => !char.IsControl(c) && c is not ('\u202A' or '\u202B' or '\u202C'
+                    or '\u202D' or '\u202E' or '\u2066' or '\u2067' or '\u2068' or '\u2069'
+                    or '\u200E' or '\u200F' or '\uFEFF'))
+                .ToArray()).Trim();
             if (clean.Length == 0)
                 return RoomResultDto.Fail("اول جمله‌ت رو بنویس.");
             if (clean.Length > GameData.MaxSentenceLength)
