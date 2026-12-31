@@ -311,7 +311,11 @@ async function act(target, ...args) {
   if (!conn) return;
   const phaseBefore = S?.phase;
   try {
-    const result = await conn.invoke(target, ...args);
+    // اگر پاسخ سرور نیامد دکمه ساکت نمی‌ماند؛ خطا دیده می‌شود و می‌شود دوباره زد.
+    const result = await Promise.race([
+      conn.invoke(target, ...args),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000)),
+    ]);
     if (!result.ok) {
       // اگر بازی سریع یا میزبان قبلاً از نتیجه جلو رفته، خطای «نمی‌شه رفت دور بعد»
       // نباید روی صفحهٔ بعد ظاهر شود؛ این خطا مال وضعیت قبلی است.
@@ -326,7 +330,11 @@ async function act(target, ...args) {
     if (accepted && S.phase !== phaseBefore) { selected = null; judgePick = null; }
     // اگر پخش وضعیت تازه‌تر زودتر رسیده و رندر شده، پاسخ قدیمی‌تر دوباره رندر نمی‌شود.
     if (accepted) render();
-  } catch (e) { /* قطع اتصال را onClose مدیریت می‌کند */ }
+  } catch (e) {
+    // قطع کامل اتصال را onClose مدیریت می‌کند؛ ولی خطای یک عملیات نباید ساکت بماند
+    // تا زدن دکمه بی‌اثر به نظر نرسد.
+    if (S && conn) { errMsg = 'ثبت نشد؛ اینترنتت رو چک کن و دوباره بزن.'; render(); }
+  }
 }
 
 // وضعیت‌ها شمارهٔ ترتیبی سرور دارند؛ پیام دیررسیدهٔ قدیمی‌تر وضعیت تازه را بازنویسی نمی‌کند.
@@ -335,6 +343,8 @@ function acceptState(state) {
   if (S && state.code === S.code && state.seq && S.seq && state.seq <= S.seq) return false;
   if (!S || S.phase !== state.phase || S.round !== state.round) {
     errMsg = ''; selected = null; judgePick = null;
+    // راند تازه با تکست‌باکس خالی شروع می‌شود؛ جملهٔ راند قبل جا نمی‌ماند.
+    if (!S || S.round !== state.round) draft = '';
   }
   S = state;
   return true;
@@ -404,7 +414,7 @@ function render() {
           setTimeout(() => act('SubmitCard', card), 480);
         } else act('SubmitCard', card);
       },
-      sendSentence: () => act('SubmitSentence', draft),
+      sendSentence: (text) => act('SubmitSentence', typeof text === 'string' ? text : draft),
       pick: () => { if (judgePick != null) act('PickWinner', judgePick); },
       // انتخاب بدون رندر دوباره تا انیمیشن پخش کارت‌ها از اول اجرا نشود؛ فقط قاب فنری جابه‌جا می‌شود.
       selectCard: (card) => {

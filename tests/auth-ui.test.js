@@ -231,3 +231,37 @@ test('رتبه‌بندی نهایی همه را نشان می‌دهد، قاض
   assert.match(app.innerHTML, /رضا/);
   assert.doesNotMatch(app.innerHTML, /قاضی این دست بود/);
 });
+
+test('دست دو ستون جدا دارد و فقط عمودی با نوار کناری اسکرول می‌شود', () => {
+  const players = [
+    { id: '1', name: 'قاضی', username: 'judge', avatarUrl: null, ready: true, host: true, connected: true, score: 0 },
+    { id: '2', name: 'مینا', username: 'mina', avatarUrl: null, ready: true, host: false, connected: true, score: 0 },
+  ];
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderGame(app, {
+    S: { phase: 'submit', code: '7777', judgeId: '1', round: 1, sentence: 'وقتی…', players, submitted: [], judgingCards: [], myHand: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] },
+    me: { id: '2' }, isHost: false, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.equal((app.innerHTML.match(/class="handCol"/g) || []).length, 2);
+  assert.equal((app.innerHTML.match(/data-card=/g) || []).length, 10);
+  const css = readFileSync(new URL('../src/css/main.css', import.meta.url), 'utf8');
+  // ستون‌بندی CSS با ارتفاع ثابت کارت‌ها را افقی بیرون می‌زد؛ دیگر نیست.
+  assert.doesNotMatch(css, /\.hand\{[^}]*columns:/);
+  assert.match(css, /\.hand\{[^}]*overflow-y:auto;overflow-x:hidden/);
+  assert.match(css, /\.hand\{[^}]*scrollbar-width:thin/);
+  assert.match(css, /\.hand::-webkit-scrollbar\{width:6px\}/);
+  assert.doesNotMatch(css, /\.hand::-webkit-scrollbar\{display:none\}/);
+});
+
+test('ثبت جمله مقدار تکست‌باکس را می‌فرستد و خطایش ساکت نمی‌ماند', () => {
+  const ui = readFileSync(new URL('../src/js/ui.js', import.meta.url), 'utf8');
+  const main = readFileSync(new URL('../src/js/main.js', import.meta.url), 'utf8');
+  assert.match(ui, /handlers\.sendSentence\(ta \? ta\.value : undefined\)/);
+  assert.match(main, /sendSentence: \(text\) => act\('SubmitSentence', typeof text === 'string' \? text : draft\)/);
+  // پاسخ نیامدن سرور و خطای عملیات هر دو پیام دیده‌شدنی دارند، نه سکوت.
+  assert.match(main, /ثبت نشد؛ اینترنتت رو چک کن و دوباره بزن/);
+  assert.match(main, /Promise\.race/);
+  // راند تازه draft جملهٔ قبلی را نگه نمی‌دارد.
+  assert.match(main, /if \(!S \|\| S\.round !== state\.round\) draft = ''/);
+});

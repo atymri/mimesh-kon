@@ -383,8 +383,9 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
     if (!iAmJudge && !sent) {
       body += `${prompt}
       <p class="handNote">کارت خنده‌دارتر رو انتخاب کن</p>
-      <div class="hand ${animate ? 'deal' : ''}">${(S.myHand || []).map((c, i) =>
-        `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" ${cardSize(c)} alt="" loading="lazy" decoding="async"></button>`).join('')}
+      <div class="hand ${animate ? 'deal' : ''}">${[0, 1].map((col) =>
+        `<div class="handCol">${(S.myHand || []).map((c, i) => [c, i]).filter(([, i]) => i % 2 === col)
+          .map(([c, i]) => `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" ${cardSize(c)} alt="" loading="lazy" decoding="async"></button>`).join('')}</div>`).join('')}
       </div>
       <button class="btn primary" id="send" style="margin-top:14px" ${selected == null ? 'disabled' : ''}>فرستادن این کارت</button>`;
     } else {
@@ -450,13 +451,19 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   on(app, '#start', handlers.start);
   on(app, '#again', handlers.again);
   on(app, '#send', handlers.send);
-  on(app, '#send-sentence', handlers.sendSentence);
   on(app, '#pick', handlers.pick);
   const ta = app.querySelector('#sentence');
+  // ثبت جمله مقدار را همان لحظه از خود تکست‌باکس می‌خواند، نه فقط از draft؛
+  // اگر رویداد تایپ روی گوشی جا افتاده باشد دکمه باز هم جملهٔ دیده‌شده را می‌فرستد.
+  on(app, '#send-sentence', () => handlers.sendSentence(ta ? ta.value : undefined));
   if (ta) {
     ta.oninput = () => handlers.draft(ta.value);
-    ta.focus();
-    ta.setSelectionRange(ta.value.length, ta.value.length);
+    ta.onchange = () => handlers.draft(ta.value);
+    // فوکوس فقط هنگام ورود به صفحه؛ رندر دوباره وسط تایپ کیبورد را به‌هم نمی‌ریزد.
+    if (animate) {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }
   }
   app.querySelectorAll('[data-card]').forEach((el) => {
     el.onclick = () => handlers.selectCard(+el.dataset.card);
