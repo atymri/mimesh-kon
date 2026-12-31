@@ -50,13 +50,21 @@ public class QuickTests
         rooms.QuickPlay("me", Me());
         var sentences = new HashSet<string>();
         var handsByRound = new Dictionary<int, List<int>>();
+        var judgesByRound = new Dictionary<int, string>();
+        List<string>? joinOrder = null;
         var guard = 0;
         while (rooms.StateForPlayer("me")!.Phase != RoomPhases.Ended && guard++ < 500)
         {
             var state = rooms.StateForPlayer("me")!;
-            if (state.Phase == RoomPhases.Writing && state.JudgeId != "me"
-                && !handsByRound.ContainsKey(state.Round))
-                handsByRound[state.Round] = state.MyHand.ToList();
+            if (state.Phase == RoomPhases.Writing && !judgesByRound.ContainsKey(state.Round))
+            {
+                judgesByRound[state.Round] = state.JudgeId!;
+                joinOrder ??= state.Players.Select(p => p.Id).ToList();
+                if (state.JudgeId != "me")
+                    handsByRound[state.Round] = state.MyHand.ToList();
+                else
+                    Assert.Empty(state.MyHand); // قاضی این راند کارت ندارد
+            }
             if (state.Phase == RoomPhases.Writing && state.JudgeId == "me")
                 Assert.True(rooms.SubmitSentence("me", "جملهٔ خودم").Ok);
             else if (state.Phase == RoomPhases.Submit && state.JudgeId != "me"
@@ -81,14 +89,21 @@ public class QuickTests
         Assert.Equal(GameData.Rounds, ended.Players.Sum(p => p.Score));
         // جمله‌های قاضی خودکار متنوع‌اند و تکرار نمی‌شوند.
         Assert.True(sentences.Count >= 3, string.Join(" | ", sentences));
-        // در بازی سریع هم هر راند دست تازهٔ ۱۰ کارته است و کارت قبلی خود بازیکن برنمی‌گردد.
-        Assert.Equal(GameData.Rounds, handsByRound.Count);
+        // قاضی در بازی سریع هم نوبتی به ترتیب ورود می‌چرخد.
+        Assert.Equal(GameData.Rounds, judgesByRound.Count);
+        var firstJudgeAt = joinOrder!.IndexOf(judgesByRound[1]);
+        for (var round = 1; round <= GameData.Rounds; round++)
+            Assert.Equal(joinOrder[(firstJudgeAt + round - 1) % joinOrder.Count],
+                judgesByRound[round]);
+        // در بازی سریع هم هر راندِ غیرقاضی دست تازهٔ ۱۰ کارته است و کارت قبلی برنمی‌گردد.
+        Assert.Equal(GameData.Rounds - judgesByRound.Values.Count(j => j == "me"),
+            handsByRound.Count);
         Assert.All(handsByRound.Values, hand =>
         {
             Assert.Equal(GameData.HandSize, hand.Count);
             Assert.Equal(hand.Count, hand.Distinct().Count());
         });
-        Assert.Equal(GameData.Rounds * GameData.HandSize,
+        Assert.Equal(handsByRound.Count * GameData.HandSize,
             handsByRound.Values.SelectMany(h => h).Distinct().Count());
 
         var again = rooms.PlayAgain("me");

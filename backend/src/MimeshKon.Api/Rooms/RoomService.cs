@@ -233,7 +233,8 @@ public sealed class RoomService
 
     private void StartLocked(Room room, List<Player> connected)
     {
-        // قاضی یک نفر به‌صورت تصادفی انتخاب می‌شود و تا آخر همین بازی قاضی می‌ماند؛ کارت بازی نمی‌کند.
+        // قاضی راند اول تصادفی است؛ راندهای بعد نوبتی به ترتیب ورود می‌چرخد.
+        // قاضی هر راند جمله می‌نویسد، کارت بازی نمی‌کند و در امتیاز همان راند نیست.
         room.JudgeId = connected[_nextInt(connected.Count)].Id;
         foreach (var p in room.Players)
         {
@@ -243,7 +244,7 @@ public sealed class RoomService
         }
         room.Round = 0;
         room.EndMsg = "";
-        NextRoundLocked(room);
+        NextRoundLocked(room, rotateJudge: false);
         room.LastActivityUtc = _now();
     }
 
@@ -270,6 +271,20 @@ public sealed class RoomService
                     room.SubOrder = room.SubOrder.Select(o => o == existing.Id ? playerId : o).ToList();
                     if (room.WinnerOwner == existing.Id) room.WinnerOwner = playerId;
                     existing.Id = playerId;
+                }
+                // قاضی قبلی که وسط راند برگشته دست ندارد؛ دست تازه می‌گیرد تا بازی منتظرش نماند.
+                if (room.Phase is RoomPhases.Writing or RoomPhases.Submit
+                    && existing.Id != room.JudgeId && existing.Hand.Count == 0
+                    && !room.Subs.ContainsKey(existing.Id))
+                {
+                    var fresh = room.Deck.Where(card => !existing.SeenCards.Contains(card))
+                        .Take(GameData.HandSize).ToList();
+                    if (fresh.Count < GameData.HandSize)
+                        fresh.AddRange(room.Deck.Where(card => !fresh.Contains(card))
+                            .Take(GameData.HandSize - fresh.Count));
+                    foreach (var card in fresh) room.Deck.Remove(card);
+                    existing.Hand.AddRange(fresh);
+                    existing.SeenCards.UnionWith(fresh);
                 }
                 existing.Name = identity.Name;
                 existing.Username = identity.Username;
@@ -335,7 +350,7 @@ public sealed class RoomService
     }
 
     // قاضی جملهٔ هر راند را خودش می‌نویسد و ثبت می‌کند؛ تا آن لحظه بازیکن‌ها منتظرند
-    // و صفحهٔ قاضی ثابت است: نوشتن، ثبت، بعد انتظار برای کارت‌ها و داوری.
+    // و صفحهٔ قاضی همان راند ثابت است: نوشتن، ثبت، بعد انتظار برای کارت‌ها و داوری.
     public RoomResultDto SubmitSentence(string playerId, string? text)
     {
         lock (_gate)
@@ -555,15 +570,30 @@ public sealed class RoomService
             }
             if (room.Phase != RoomPhases.Ended)
             {
-                if (playerId == room.JudgeId)
+                if (room.Players.Count(p => p.Connected) < 2)
                 {
+                    // قاضی و دست‌کم یک بازیکن لازم است؛ کمتر از آن بازی نمی‌خوابد، تمام می‌شود.
                     room.Phase = RoomPhases.Ended;
-                    room.EndMsg = "قاضی از بازی رفت، بازی تموم شد.";
+                    room.EndMsg = "بازیکن کافی نموند، بازی تموم شد.";
                 }
-                else if (!ActivePlayers(room).Any())
+                else if (playerId == room.JudgeId && room.Phase != RoomPhases.Result)
                 {
-                    room.Phase = RoomPhases.Ended;
-                    room.EndMsg = "همهٔ بازیکن‌ها رفتن، بازی تموم شد.";
+                    // قاضی رفت؛ نوبتش رد می‌شود و نفر بعدیِ ترتیب ورود همان راند قاضی می‌شود.
+                    // در نتیجه قاضی عوض نمی‌شود تا نتیجه بماند؛ میزبان جلو می‌برد و
+                    // چرخش راند بعد از جای همین قاضی ادامه پیدا می‌کند.
+                    room.JudgeId = NextJudgeLocked(room);
+                    if (room.Phase == RoomPhases.Writing)
+                    {
+                        // جمله‌ای نوشته نشده؛ دست‌ها برای قاضی تازه از نو داده می‌شوند.
+                        DealHandsLocked(room);
+                    }
+                    else
+                    {
+                        // کارت قاضی تازه از انتخاب‌ها بیرون می‌رود تا کارت خودش را داوری نکند.
+                        room.Subs.Remove(room.JudgeId!);
+                        room.SubOrder.Remove(room.JudgeId!);
+                        MaybeJudgingLocked(room);
+                    }
                 }
                 else
                 {
@@ -582,9 +612,23 @@ public sealed class RoomService
         return (code, true);
     }
 
-    // راند تازه با دست تازه و نوشتن جملهٔ قاضی شروع می‌شود؛ بازیکن‌ها تا ثبت جمله منتظرند.
-    private void NextRoundLocked(Room room)
+    // قاضی بعدی به ترتیب ورود: نفر وصلِ بعد از قاضی فعلی؛ رفته‌ها رد می‌شوند.
+    private string? NextJudgeLocked(Room room)
     {
+        var start = room.Players.FindIndex(p => p.Id == room.JudgeId);
+        for (var step = 1; step <= room.Players.Count; step++)
+        {
+            var candidate = room.Players[(start + step) % room.Players.Count];
+            if (candidate.Connected) return candidate.Id;
+        }
+        return room.JudgeId;
+    }
+
+    // راند تازه با قاضی نوبتی، دست تازه و نوشتن جملهٔ قاضی شروع می‌شود؛
+    // بازیکن‌ها تا ثبت جمله منتظرند. راند اول قاضی تصادفیِ شروع بازی را نگه می‌دارد.
+    private void NextRoundLocked(Room room, bool rotateJudge = true)
+    {
+        if (rotateJudge) room.JudgeId = NextJudgeLocked(room);
         room.Round++;
         DealHandsLocked(room);
         room.Subs.Clear();

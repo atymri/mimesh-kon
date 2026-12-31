@@ -428,8 +428,8 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
       <p class="muted center" style="margin-top:var(--s3)">${S.round >= ROUNDS ? 'نتیجهٔ نهایی…' : 'راند بعد…'}</p>
     </div>`;
   } else if (S.phase === 'ended') {
-    const ranked = S.players.filter((p) => p.id !== S.judgeId)
-      .sort((a, b) => b.score - a.score);
+    // رتبه‌بندی نهایی همه را نشان می‌دهد؛ قاضی هر راند فقط در همان راند امتیاز نمی‌گیرد.
+    const ranked = [...S.players].sort((a, b) => b.score - a.score);
     const top = ranked.length ? ranked[0].score : 0;
     const champs = ranked.filter((p) => p.score === top).map((p) => p.name);
     body += `
@@ -438,7 +438,6 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
     <div style="margin-top:var(--s8)">${ranked.map((p, i) => `
       <div class="rank ${i === 0 ? 'first' : ''}">${avatarHtml(p.avatarUrl)}${esc(p.name)}${p.id === me.id ? ' (تو)' : ''}<span class="pts">${fa(p.score)}</span></div>`).join('')}
     </div>
-    ${judge ? `<div class="judgeNote">${avatarHtml(judge.avatarUrl)}${esc(judge.name)} قاضی این دست بود</div>` : ''}
     </div>
     ${isHost ? '<button class="btn primary" id="again">یه دست دیگه</button>'
       : '<p class="status">اگه میزبان «یه دست دیگه» بزنه، برمی‌گردیم توی لابی.</p>'}

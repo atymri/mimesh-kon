@@ -41,13 +41,33 @@ export function toggleReady(S, id) {
   return !!p;
 }
 
-export function dropPlayer(S, id) {
+// قاضی بعدی به ترتیب ورود: نفر وصلِ بعد از قاضی فعلی؛ رفته‌ها رد می‌شوند.
+export function nextJudge(S) {
+  const start = S.players.findIndex((p) => p.id === S.judgeId);
+  for (let step = 1; step <= S.players.length; step++) {
+    const candidate = S.players[(start + step) % S.players.length];
+    if (candidate.connected) return candidate.id;
+  }
+  return S.judgeId;
+}
+
+export function dropPlayer(S, id, rand = Math.random) {
   const p = playerOf(S, id);
   if (!p || !p.connected) return false;
   p.connected = false;
   if (S.phase === 'lobby') S.players = S.players.filter((x) => x.id !== id);
-  else if (id === S.judgeId) { S.phase = 'ended'; S.endMsg = 'قاضی از بازی رفت، بازی تموم شد.'; }
-  else maybeJudgePhase(S);
+  else if (S.phase !== 'ended' && S.players.filter((x) => x.connected).length < 2) {
+    S.phase = 'ended'; S.endMsg = 'بازیکن کافی نموند، بازی تموم شد.';
+  } else if (id === S.judgeId && S.phase !== 'result' && S.phase !== 'ended') {
+    // قاضی رفت؛ نوبتش رد می‌شود و نفر بعدی همان راند قاضی می‌شود.
+    S.judgeId = nextJudge(S);
+    if (S.phase === 'writing') dealHands(S, rand);
+    else {
+      delete S.subs[S.judgeId];
+      if (S.subOrder) S.subOrder = S.subOrder.filter((o) => o !== S.judgeId);
+      maybeJudgePhase(S, rand);
+    }
+  } else maybeJudgePhase(S, rand);
   return true;
 }
 
@@ -87,8 +107,9 @@ function dealHands(S, rand) {
   S.deck = pool;
 }
 
-// راند تازه با دست تازه و نوشتن جملهٔ قاضی شروع می‌شود؛ بازیکن‌ها تا ثبت جمله منتظرند.
-export function nextRound(S, rand = Math.random) {
+// راند تازه با قاضی نوبتی و دست تازه شروع می‌شود؛ راند اول قاضی تصادفی را نگه می‌دارد.
+export function nextRound(S, rand = Math.random, rotateJudge = true) {
+  if (rotateJudge) S.judgeId = nextJudge(S);
   S.round++;
   dealHands(S, rand);
   S.subs = {};
@@ -108,7 +129,7 @@ export function submitSentence(S, id, text) {
   return true;
 }
 
-// قاضی یک نفر به‌صورت تصادفی انتخاب می‌شود و تا آخر بازی قاضی می‌ماند.
+// قاضی راند اول تصادفی است؛ راندهای بعد نوبتی به ترتیب ورود می‌چرخد.
 export function startGame(S, rand = Math.random) {
   const ps = S.players.filter((p) => p.connected);
   if (ps.length < MINP || !ps.every((p) => p.ready)) return false;
@@ -117,7 +138,7 @@ export function startGame(S, rand = Math.random) {
   S.hands = {};
   S.seenHands = {};
   S.round = 0;
-  nextRound(S, rand);
+  nextRound(S, rand, false);
   return true;
 }
 

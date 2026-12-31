@@ -213,3 +213,21 @@ test('انتخاب کارت: راهنما دقیق است و متن دست ثا�
   assert.match(app.innerHTML, /<p class="handNote">کارت خنده‌دارتر رو انتخاب کن<\/p>/);
   assert.doesNotMatch(app.innerHTML, /دستت ثابته/);
 });
+
+test('رتبه‌بندی نهایی همه را نشان می‌دهد، قاضی راند آخر هم هست', () => {
+  const players = [
+    { id: '1', name: 'امیرمهدی', username: 'atymri', avatarUrl: null, ready: true, host: true, connected: true, score: 2 },
+    { id: '2', name: 'سارا', username: 'sara', avatarUrl: null, ready: true, host: false, connected: true, score: 3 },
+    { id: '3', name: 'رضا', username: 'reza', avatarUrl: null, ready: true, host: false, connected: true, score: 1 },
+  ];
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderGame(app, {
+    S: { phase: 'ended', code: '7777', quick: false, judgeId: '3', round: 6, sentence: '', players, submitted: [], judgingCards: [], myHand: [], endMsg: '' },
+    me: { id: '1' }, isHost: true, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.equal((app.innerHTML.match(/class="rank/g) || []).length, 3);
+  assert.match(app.innerHTML, /سارا قهرمان شد/);
+  assert.match(app.innerHTML, /رضا/);
+  assert.doesNotMatch(app.innerHTML, /قاضی این دست بود/);
+});

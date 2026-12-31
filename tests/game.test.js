@@ -48,7 +48,7 @@ test('ورود: اتاق پر و وسط بازی رد می‌شود', () => {
   assert.equal(addPlayer(S2, 'late', 'دیر'), 'بازی شروع شده، نمی‌تونی وسطش بیای.');
 });
 
-test('شروع: قاضی ثابت، دست ۱۰ کارته برای بقیه، اول قاضی جمله می‌نویسد', () => {
+test('شروع: قاضی راند اول تصادفی، دست ۱۰ کارته برای بقیه، اول قاضی جمله می‌نویسد', () => {
   const S = lobby3();
   assert.equal(startGame(S, rand0), true);
   assert.equal(S.judgeId, 'host');
@@ -102,41 +102,40 @@ test('دور کامل: داوری با صاحب معلوم، امتیاز و د�
   assert.equal(advance(S, 'host', 'host', rand0), true);
   assert.equal(S.round, 2);
   assert.equal(S.phase, 'writing'); // راند بعد با نوشتن جملهٔ قاضی
-  assert.equal(S.hands.g1.length, 10);
+  assert.equal(S.judgeId, 'g1'); // قاضی نوبتی به ترتیب ورود می‌چرخد
+  assert.equal(S.hands.g1, undefined); // قاضی این راند کارت ندارد
+  assert.equal(S.hands.host.length, 10);
   assert.equal(S.hands.g2.length, 10);
-  assert.equal(S.hands.g1.filter((c) => firstHands.g1.includes(c)).length, 0);
   assert.equal(S.hands.g2.filter((c) => firstHands.g2.includes(c)).length, 0);
-  assert.equal(S.judgeId, 'host'); // قاضی عوض نمی‌شود
 });
 
-test('شش دور تا پایان، هر راند دست تازهٔ ۱۰ کارته و قاضی ثابت', () => {
+test('شش دور تا پایان، هر راند دست تازهٔ ۱۰ کارته و قاضی نوبتی', () => {
   const S = lobby3();
   startGame(S, rand0);
-  const judge = S.judgeId;
-  const seen = { g1: new Set(), g2: new Set() };
+  const order = ['host', 'g1', 'g2'];
+  const seen = { host: new Set(), g1: new Set(), g2: new Set() };
   for (let r = 1; r <= ROUNDS; r++) {
+    const judge = order[(r - 1) % order.length];
+    assert.equal(S.judgeId, judge);
     assert.equal(S.phase, 'writing');
-    for (const id of ['g1', 'g2']) {
+    assert.equal(S.hands[judge], undefined);
+    for (const id of order.filter((x) => x !== judge)) {
       assert.equal(S.hands[id].length, 10);
       assert.equal(new Set(S.hands[id]).size, 10);
       assert.equal(S.hands[id].filter((c) => seen[id].has(c)).length, 0);
       S.hands[id].forEach((c) => seen[id].add(c));
     }
-    assert.equal(S.hands.g1.filter((c) => S.hands.g2.includes(c)).length, 0);
     submitSentence(S, judge, `جملهٔ راند ${r}`);
     for (const p of S.players.filter((x) => x.id !== judge)) {
       submitCard(S, p.id, S.hands[p.id][0]);
     }
     assert.equal(S.phase, 'judging');
     pickWinner(S, judge, Object.keys(S.subs)[0]);
-    advance(S, judge, 'host', rand0);
-    assert.equal(S.judgeId, judge);
+    advance(S, 'host', 'host', rand0);
   }
   assert.equal(S.phase, 'ended');
-  assert.equal(S.hands.g1.length, 9); // کارت فرستاده‌شدهٔ راند آخر از دست همان راند کم شده
   const total = S.players.reduce((a, p) => a + p.score, 0);
   assert.equal(total, ROUNDS);
-  assert.equal(S.players.find((p) => p.id === judge).score, 0);
 });
 
 test('نمای مهمان: دست خودش را می‌بیند، کارت بقیه تا قضاوت پنهان است', () => {
@@ -152,10 +151,12 @@ test('نمای مهمان: دست خودش را می‌بیند، کارت بق�
   assert.equal(v.subs.g1, true); // فقط معلوم است فرستاده
 });
 
-test('رفتن قاضی وسط بازی بازی را تمام می‌کند', () => {
+test('رفتن قاضی وسط بازی: نفر بعدی همان راند قاضی می‌شود و بازی نمی‌خوابد', () => {
   const S = lobby3();
   startGame(S, rand0);
-  dropPlayer(S, 'host');
-  assert.equal(S.phase, 'ended');
-  assert.match(S.endMsg, /قاضی/);
+  dropPlayer(S, 'host', rand0);
+  assert.equal(S.phase, 'writing');
+  assert.equal(S.judgeId, 'g1');
+  assert.equal(S.hands.g1, undefined);
+  assert.equal(S.hands.g2.length, 10);
 });

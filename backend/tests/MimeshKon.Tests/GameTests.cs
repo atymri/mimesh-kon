@@ -33,7 +33,7 @@ public class GameTests
     }
 
     [Fact]
-    public void StartGame_PicksFixedJudgeDealsTenCardsAndWaitsForSentence()
+    public void StartGame_PicksRandomFirstJudgeDealsTenCardsAndWaitsForSentence()
     {
         var rooms = StartedRoom();
         var host = rooms.StateForPlayer("host")!;
@@ -133,33 +133,40 @@ public class GameTests
         var next = rooms.Advance("host");
         Assert.True(next.Ok);
         Assert.Equal(2, next.State!.Round);
+        // قاضی نوبتی است: راند دوم نوبت ساراست و او کارت ندارد.
+        Assert.Equal("g1", next.State.JudgeId);
+        Assert.Empty(rooms.StateForPlayer("g1")!.MyHand);
         // راند بعد با نوشتن جملهٔ قاضی شروع می‌شود و هر بازیکن ۱۰ کارت تازه دارد.
         Assert.Equal(RoomPhases.Writing, next.State.Phase);
         Assert.Equal("", next.State.Sentence);
-        foreach (var id in new[] { "g1", "g2" })
+        foreach (var id in new[] { "host", "g2" })
         {
             var hand = rooms.StateForPlayer(id)!.MyHand;
             Assert.Equal(GameData.HandSize, hand.Count);
             Assert.Equal(hand.Count, hand.Distinct().Count());
-            Assert.Empty(hand.Intersect(firstHands[id]));
+            if (firstHands.TryGetValue(id, out var before))
+                Assert.Empty(hand.Intersect(before));
         }
-        Assert.Empty(rooms.StateForPlayer("g1")!.MyHand
+        Assert.Empty(rooms.StateForPlayer("host")!.MyHand
             .Intersect(rooms.StateForPlayer("g2")!.MyHand));
     }
 
     [Fact]
-    public void FullGame_SixRoundsSameJudgeThenEndedAndPlayAgain()
+    public void FullGame_JudgeRotatesByJoinOrderThenEndedAndPlayAgain()
     {
         var rooms = StartedRoom();
-        var seen = new Dictionary<string, HashSet<int>> { ["g1"] = new(), ["g2"] = new() };
+        var order = new[] { "host", "g1", "g2" }; // ترتیب ورود؛ قاضی اول تصادفی (اینجا میزبان)
+        var seen = order.ToDictionary(id => id, _ => new HashSet<int>());
         for (var round = 1; round <= GameData.Rounds; round++)
         {
+            var judge = order[(round - 1) % order.Length];
             var state = rooms.StateForPlayer("host")!;
             Assert.Equal(round, state.Round);
-            Assert.Equal("host", state.JudgeId); // قاضی تا آخر بازی ثابت است
+            Assert.Equal(judge, state.JudgeId);
             Assert.Equal(RoomPhases.Writing, state.Phase);
+            Assert.Empty(rooms.StateForPlayer(judge)!.MyHand); // قاضی این راند کارت ندارد
             // هر راند دست تازهٔ ۱۰ کارته است و کارت قبلی همان بازیکن برنمی‌گردد.
-            foreach (var id in new[] { "g1", "g2" })
+            foreach (var id in order.Where(id => id != judge))
             {
                 var hand = rooms.StateForPlayer(id)!.MyHand;
                 Assert.Equal(GameData.HandSize, hand.Count);
@@ -167,20 +174,17 @@ public class GameTests
                 Assert.Empty(hand.Intersect(seen[id]));
                 seen[id].UnionWith(hand);
             }
-            Assert.Empty(rooms.StateForPlayer("g1")!.MyHand
-                .Intersect(rooms.StateForPlayer("g2")!.MyHand));
-            Assert.True(rooms.SubmitSentence("host", $"جملهٔ راند {round}").Ok);
-            rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
-            rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]);
-            Assert.True(rooms.PickWinner("host", round % 2 == 0 ? 0 : 1).Ok);
+            Assert.True(rooms.SubmitSentence(judge, $"جملهٔ راند {round}").Ok);
+            foreach (var id in order.Where(id => id != judge))
+                Assert.True(rooms.SubmitCard(id, rooms.StateForPlayer(id)!.MyHand[0]).Ok);
+            Assert.True(rooms.PickWinner(judge, round % 2 == 0 ? 0 : 1).Ok);
             Assert.True(rooms.Advance("host").Ok);
         }
 
         var ended = rooms.StateForPlayer("host")!;
         Assert.Equal(RoomPhases.Ended, ended.Phase);
-        Assert.Equal(3, ended.Players.Single(p => p.Id == "g1").Score);
-        Assert.Equal(3, ended.Players.Single(p => p.Id == "g2").Score);
-        Assert.Equal(0, ended.Players.Single(p => p.Id == "host").Score);
+        Assert.Equal(GameData.Rounds, ended.Players.Sum(p => p.Score));
+        Assert.Equal(3, ended.Players.Count); // رتبه‌بندی نهایی همه را دارد
 
         var again = rooms.PlayAgain("host");
         Assert.True(again.Ok);
@@ -196,30 +200,36 @@ public class GameTests
     {
         var rooms = Service();
         rooms.CreateRoom("host", Id("host", "میزبان"));
-        var ids = new[] { "g1", "g2", "g3", "g4", "g5" };
-        foreach (var id in ids)
+        var order = new[] { "host", "g1", "g2", "g3", "g4", "g5" };
+        foreach (var id in order.Skip(1))
         {
             rooms.JoinRoom(id, "1234", Id(id, id));
             rooms.ToggleReady(id);
         }
         Assert.True(rooms.StartGame("host").Ok);
-        var seen = ids.ToDictionary(id => id, _ => new HashSet<int>());
+        var seen = order.ToDictionary(id => id, _ => new HashSet<int>());
+        var judges = new List<string>();
         for (var round = 1; round <= GameData.Rounds; round++)
         {
-            var hands = ids.Select(id => rooms.StateForPlayer(id)!.MyHand).ToList();
+            var judge = rooms.StateForPlayer("host")!.JudgeId!;
+            judges.Add(judge);
+            var players = order.Where(id => id != judge).ToArray();
+            var hands = players.Select(id => rooms.StateForPlayer(id)!.MyHand).ToList();
             Assert.All(hands, hand => Assert.Equal(GameData.HandSize, hand.Count));
-            Assert.Equal(ids.Length * GameData.HandSize, hands.SelectMany(h => h).Distinct().Count());
-            for (var i = 0; i < ids.Length; i++)
+            Assert.Equal(players.Length * GameData.HandSize, hands.SelectMany(h => h).Distinct().Count());
+            for (var i = 0; i < players.Length; i++)
             {
-                Assert.Empty(hands[i].Intersect(seen[ids[i]]));
-                seen[ids[i]].UnionWith(hands[i]);
+                Assert.Empty(hands[i].Intersect(seen[players[i]]));
+                seen[players[i]].UnionWith(hands[i]);
             }
-            Assert.True(rooms.SubmitSentence("host", $"جملهٔ راند {round}").Ok);
-            foreach (var id in ids)
+            Assert.True(rooms.SubmitSentence(judge, $"جملهٔ راند {round}").Ok);
+            foreach (var id in players)
                 Assert.True(rooms.SubmitCard(id, rooms.StateForPlayer(id)!.MyHand[0]).Ok);
-            Assert.True(rooms.PickWinner("host", 0).Ok);
+            Assert.True(rooms.PickWinner(judge, 0).Ok);
             Assert.True(rooms.Advance("host").Ok);
         }
+        // با ۶ نفر و ۶ راند هر نفر دقیقاً یک‌بار قاضی می‌شود.
+        Assert.Equal(order, judges);
         Assert.Equal(RoomPhases.Ended, rooms.StateForPlayer("host")!.Phase);
     }
 
@@ -237,16 +247,61 @@ public class GameTests
     }
 
     [Fact]
-    public void Disconnect_JudgeEndsGameWithMessage()
+    public void Disconnect_JudgeLeavesNextPlayerJudgesSameRound()
     {
-        var rooms = StartedRoom();
+        var rooms = StartedRoom(); // راند اول قاضی میزبان است، در حال نوشتن جمله
         rooms.RemovePlayer("host");
 
         var state = rooms.StateForPlayer("g1")!;
-        Assert.Equal(RoomPhases.Ended, state.Phase);
-        Assert.Contains("قاضی", state.EndMsg);
-        // میزبانی به یک بازیکن وصل رسیده تا «یه دست دیگه» گیر نکند.
+        Assert.Equal(RoomPhases.Writing, state.Phase); // بازی نخوابیده
+        Assert.Equal("g1", state.JudgeId); // نفر بعدی ترتیب ورود قاضی شد
+        Assert.Empty(state.MyHand);
+        Assert.Equal(GameData.HandSize, rooms.StateForPlayer("g2")!.MyHand.Count);
+        // میزبانی به یک بازیکن وصل رسیده تا «دور بعد» و «یه دست دیگه» گیر نکند.
         Assert.Contains(state.Players, p => p.Host && p.Connected);
+
+        Assert.True(rooms.SubmitSentence("g1", "جملهٔ قاضی تازه").Ok);
+        Assert.True(rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]).Ok);
+        Assert.True(rooms.PickWinner("g1", 0).Ok);
+        var next = rooms.Advance("g1");
+        Assert.True(next.Ok);
+        // نوبت میزبانِ رفته رد می‌شود؛ راند دوم قاضی رضاست.
+        Assert.Equal("g2", next.State!.JudgeId);
+    }
+
+    [Fact]
+    public void Disconnect_JudgeLeavesDuringJudgingNewJudgePicks()
+    {
+        var rooms = PlayingRoom();
+        rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
+        rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]);
+        Assert.Equal(RoomPhases.Judging, rooms.StateForPlayer("host")!.Phase);
+
+        rooms.RemovePlayer("host");
+        var state = rooms.StateForPlayer("g1")!;
+        Assert.Equal(RoomPhases.Judging, state.Phase);
+        Assert.Equal("g1", state.JudgeId);
+        // کارت خود قاضی تازه از انتخاب‌ها بیرون رفته؛ فقط کارت رضا مانده.
+        Assert.Single(state.JudgingCards);
+        var result = rooms.PickWinner("g1", 0);
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal("g2", result.State!.Winner!.Owner);
+    }
+
+    [Fact]
+    public void Disconnect_LeftPlayerTurnIsSkippedInRotation()
+    {
+        var rooms = StartedRoom();
+        rooms.RemovePlayer("g2"); // رضا قبل از نوبتش رفت
+        Assert.True(rooms.SubmitSentence("host", "جمله").Ok);
+        Assert.True(rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]).Ok);
+        Assert.True(rooms.PickWinner("host", 0).Ok);
+        Assert.Equal("g1", rooms.Advance("host").State!.JudgeId);
+        Assert.True(rooms.SubmitSentence("g1", "جملهٔ دوم").Ok);
+        Assert.True(rooms.SubmitCard("host", rooms.StateForPlayer("host")!.MyHand[0]).Ok);
+        Assert.True(rooms.PickWinner("g1", 0).Ok);
+        // نوبت رضای رفته رد می‌شود و دوباره میزبان قاضی است.
+        Assert.Equal("host", rooms.Advance("host").State!.JudgeId);
     }
 
     [Fact]
