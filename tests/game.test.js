@@ -83,9 +83,10 @@ test('شروع بدون آماده بودن یا با نفر کم انجام ن�
   assert.equal(startGame(S, rand0), false); // آماده نیستند
 });
 
-test('دور کامل: داوری با صاحب معلوم، امتیاز و دست پر نمی‌شود', () => {
+test('دور کامل: داوری با صاحب معلوم، امتیاز و دست تازهٔ ۱۰ کارته', () => {
   const S = lobby3();
   startGame(S, rand0);
+  const firstHands = { g1: [...S.hands.g1], g2: [...S.hands.g2] };
   submitSentence(S, 'host', 'جملهٔ راند یک');
   assert.equal(submitCard(S, 'host', 0), false); // قاضی کارت نمی‌فرستد
   assert.equal(submitCard(S, 'g1', 999), false); // کارتِ نداشته
@@ -101,18 +102,27 @@ test('دور کامل: داوری با صاحب معلوم، امتیاز و د�
   assert.equal(advance(S, 'host', 'host', rand0), true);
   assert.equal(S.round, 2);
   assert.equal(S.phase, 'writing'); // راند بعد با نوشتن جملهٔ قاضی
-  assert.equal(S.hands.g1.length, 9); // دست پر نشد
-  assert.equal(S.hands.g2.length, 9);
+  assert.equal(S.hands.g1.length, 10);
+  assert.equal(S.hands.g2.length, 10);
+  assert.equal(S.hands.g1.filter((c) => firstHands.g1.includes(c)).length, 0);
+  assert.equal(S.hands.g2.filter((c) => firstHands.g2.includes(c)).length, 0);
   assert.equal(S.judgeId, 'host'); // قاضی عوض نمی‌شود
 });
 
-test('شش دور تا پایان، دست از ۱۰ به ۵ و قاضی ثابت', () => {
+test('شش دور تا پایان، هر راند دست تازهٔ ۱۰ کارته و قاضی ثابت', () => {
   const S = lobby3();
   startGame(S, rand0);
   const judge = S.judgeId;
+  const seen = { g1: new Set(), g2: new Set() };
   for (let r = 1; r <= ROUNDS; r++) {
     assert.equal(S.phase, 'writing');
-    assert.equal(S.hands.g1.length, 11 - r);
+    for (const id of ['g1', 'g2']) {
+      assert.equal(S.hands[id].length, 10);
+      assert.equal(new Set(S.hands[id]).size, 10);
+      assert.equal(S.hands[id].filter((c) => seen[id].has(c)).length, 0);
+      S.hands[id].forEach((c) => seen[id].add(c));
+    }
+    assert.equal(S.hands.g1.filter((c) => S.hands.g2.includes(c)).length, 0);
     submitSentence(S, judge, `جملهٔ راند ${r}`);
     for (const p of S.players.filter((x) => x.id !== judge)) {
       submitCard(S, p.id, S.hands[p.id][0]);
@@ -123,7 +133,7 @@ test('شش دور تا پایان، دست از ۱۰ به ۵ و قاضی ثاب�
     assert.equal(S.judgeId, judge);
   }
   assert.equal(S.phase, 'ended');
-  assert.equal(S.hands.g1.length, 4); // راند ۶ با ۵ کارت شروع شد
+  assert.equal(S.hands.g1.length, 9); // کارت فرستاده‌شدهٔ راند آخر از دست همان راند کم شده
   const total = S.players.reduce((a, p) => a + p.score, 0);
   assert.equal(total, ROUNDS);
   assert.equal(S.players.find((p) => p.id === judge).score, 0);
@@ -137,6 +147,7 @@ test('نمای مهمان: دست خودش را می‌بیند، کارت بق�
   const v = viewFor(S, 'g2');
   assert.equal(v.myHand.length, 10);
   assert.equal(v.hands, undefined);
+  assert.equal(v.seenHands, undefined);
   assert.equal(v.deck, undefined);
   assert.equal(v.subs.g1, true); // فقط معلوم است فرستاده
 });

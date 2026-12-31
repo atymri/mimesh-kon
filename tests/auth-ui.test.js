@@ -198,3 +198,18 @@ test('ابعاد کارت‌ها رزرو می‌شود تا دست هنگام �
   assert.ok(CARDS.every((c) => c.w > 0 && c.h > 0));
   assert.match(cardSize(0), /width="\d+" height="\d+"/);
 });
+
+test('انتخاب کارت: راهنما دقیق است و متن دست ثابت نیست', () => {
+  const players = [
+    { id: '1', name: 'قاضی', username: 'judge', avatarUrl: null, ready: true, host: true, connected: true, score: 0 },
+    { id: '2', name: 'مینا', username: 'mina', avatarUrl: null, ready: true, host: false, connected: true, score: 0 },
+  ];
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderGame(app, {
+    S: { phase: 'submit', code: '7777', judgeId: '1', round: 1, sentence: 'وقتی…', players, submitted: [], judgingCards: [], myHand: [0, 1, 2] },
+    me: { id: '2' }, isHost: false, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.match(app.innerHTML, /<p class="handNote">کارت خنده‌دارتر رو انتخاب کن<\/p>/);
+  assert.doesNotMatch(app.innerHTML, /دستت ثابته/);
+});

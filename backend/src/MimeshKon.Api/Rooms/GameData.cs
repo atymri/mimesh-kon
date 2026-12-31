@@ -8,7 +8,7 @@ public static class GameData
 {
     public const int CardCount = 222;
     public const int Rounds = 6;
-    // دست با ۱۰ کارت شروع می‌شود و پر نمی‌شود: راند ۱ ده کارت، راند ۶ پنج کارت.
+    // هر راند دست تازهٔ ۱۰ کارته و رندوم داده می‌شود.
     public const int HandSize = 10;
     public const int MaxSentenceLength = 140;
 }

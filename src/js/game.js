@@ -15,7 +15,7 @@ export function createLobby(code, host) {
   return {
     phase: 'lobby', code, round: 0, judgeId: null, sentence: '',
     players: [{ id: host.id, name: host.name, ready: true, host: true, score: 0, connected: true }],
-    hands: {}, subs: {}, winner: null, deck: [],
+    hands: {}, seenHands: {}, subs: {}, winner: null, deck: [],
   };
 }
 
@@ -56,6 +56,7 @@ export function viewFor(S, id) {
   const v = JSON.parse(JSON.stringify(S));
   v.myHand = S.hands[id] || [];
   delete v.hands;
+  delete v.seenHands;
   delete v.deck;
   if (S.phase === 'submit' || S.phase === 'writing' || S.phase === 'lobby') {
     v.subs = Object.fromEntries(Object.keys(S.subs).map((k) => [k, true]));
@@ -67,21 +68,29 @@ export function activePlayers(S) {
   return S.players.filter((p) => p.connected && p.id !== S.judgeId);
 }
 
-function draw(S, n, rand) {
-  const out = [];
-  while (out.length < n) {
-    if (!S.deck.length) {
-      const inHands = new Set(Object.values(S.hands).flat());
-      S.deck = shuffle(CARDS.map((_, i) => i).filter((i) => !inHands.has(i)), rand);
+// هر راند ۱۰ کارت تازه و رندوم؛ داخل دست و بین دست‌های همان راند تکراری نیست و
+// کارت‌های قبلی همان بازیکن در همین بازی تا وقتی کارت ندیده هست برنمی‌گردند.
+function dealHands(S, rand) {
+  const pool = shuffle(CARDS.map((_, i) => i), rand);
+  S.hands = {};
+  for (const p of S.players) {
+    if (p.id === S.judgeId) continue;
+    const seen = new Set(S.seenHands[p.id] || []);
+    let hand = pool.filter((card) => !seen.has(card)).slice(0, HAND);
+    if (hand.length < HAND) {
+      hand = hand.concat(pool.filter((card) => !hand.includes(card)).slice(0, HAND - hand.length));
     }
-    out.push(S.deck.pop());
+    hand.forEach((card) => pool.splice(pool.indexOf(card), 1));
+    S.hands[p.id] = shuffle(hand, rand);
+    S.seenHands[p.id] = [...seen, ...hand];
   }
-  return out;
+  S.deck = pool;
 }
 
-// راند تازه با نوشتن جملهٔ قاضی شروع می‌شود؛ بازیکن‌ها تا ثبت جمله منتظرند.
-export function nextRound(S) {
+// راند تازه با دست تازه و نوشتن جملهٔ قاضی شروع می‌شود؛ بازیکن‌ها تا ثبت جمله منتظرند.
+export function nextRound(S, rand = Math.random) {
   S.round++;
+  dealHands(S, rand);
   S.subs = {};
   S.subOrder = [];
   S.winner = null;
@@ -104,12 +113,11 @@ export function startGame(S, rand = Math.random) {
   const ps = S.players.filter((p) => p.connected);
   if (ps.length < MINP || !ps.every((p) => p.ready)) return false;
   S.judgeId = ps[Math.floor(rand() * ps.length)].id;
-  ps.forEach((p) => { p.score = 0; });
-  S.deck = shuffle(CARDS.map((_, i) => i), rand);
+  S.players.forEach((p) => { p.score = 0; });
   S.hands = {};
+  S.seenHands = {};
   S.round = 0;
-  ps.forEach((p) => { if (p.id !== S.judgeId) S.hands[p.id] = draw(S, HAND, rand); });
-  nextRound(S);
+  nextRound(S, rand);
   return true;
 }
 
@@ -144,13 +152,14 @@ export function pickWinner(S, judgeId, owner) {
 export function advance(S, id, hostId, rand = Math.random) {
   if (S.phase !== 'result' || (id !== S.judgeId && id !== hostId)) return false;
   if (S.round >= ROUNDS) { S.phase = 'ended'; S.endMsg = ''; return true; }
-  // دست پر نمی‌شود؛ هر راند یک کارت کمتر می‌ماند (۱۰ تا ۵).
-  nextRound(S);
+  nextRound(S, rand);
   return true;
 }
 
 export function resetToLobby(S) {
   S.phase = 'lobby';
   S.players.forEach((p) => { p.ready = p.host; p.score = 0; });
+  S.hands = {};
+  S.seenHands = {};
   S.judgeId = null;
 }

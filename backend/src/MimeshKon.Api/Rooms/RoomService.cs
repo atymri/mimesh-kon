@@ -239,12 +239,10 @@ public sealed class RoomService
         {
             p.Score = 0;
             p.Hand.Clear();
+            p.SeenCards.Clear();
         }
-        room.Deck = Shuffled(Enumerable.Range(0, GameData.CardCount));
         room.Round = 0;
         room.EndMsg = "";
-        foreach (var p in connected.Where(p => p.Id != room.JudgeId))
-            p.Hand.AddRange(Draw(room, GameData.HandSize));
         NextRoundLocked(room);
         room.LastActivityUtc = _now();
     }
@@ -434,7 +432,6 @@ public sealed class RoomService
             }
             else
             {
-                // دست پر نمی‌شود؛ هر راند یک کارت کمتر می‌ماند (۱۰ تا ۵).
                 NextRoundLocked(room);
             }
             room.LastActivityUtc = _now();
@@ -465,6 +462,7 @@ public sealed class RoomService
                 p.Ready = p.Host;
                 p.Score = 0;
                 p.Hand.Clear();
+                p.SeenCards.Clear();
             }
             room.JudgeId = null;
             room.Round = 0;
@@ -584,10 +582,11 @@ public sealed class RoomService
         return (code, true);
     }
 
-    // راند تازه با نوشتن جملهٔ قاضی شروع می‌شود؛ بازیکن‌ها تا ثبت جمله منتظرند.
+    // راند تازه با دست تازه و نوشتن جملهٔ قاضی شروع می‌شود؛ بازیکن‌ها تا ثبت جمله منتظرند.
     private void NextRoundLocked(Room room)
     {
         room.Round++;
+        DealHandsLocked(room);
         room.Subs.Clear();
         room.SubOrder = new List<string>();
         room.WinnerOwner = null;
@@ -612,23 +611,30 @@ public sealed class RoomService
     private static IEnumerable<Player> ActivePlayers(Room room) =>
         room.Players.Where(p => p.Connected && p.Id != room.JudgeId);
 
-    private List<int> Draw(Room room, int n)
+    // هر راند برای هر بازیکن غیرقاضی ۱۰ کارت تازه و رندوم داده می‌شود.
+    // داخل یک دست و بین دست‌های همان راند کارت تکراری نیست؛ کارت‌های قبلی همان
+    // بازیکن در همین بازی هم تا وقتی کارت ندیده هست دوباره داده نمی‌شوند.
+    private void DealHandsLocked(Room room)
     {
-        var outCards = new List<int>();
-        while (outCards.Count < n)
+        var pool = Shuffled(Enumerable.Range(0, GameData.CardCount));
+        foreach (var player in room.Players)
         {
-            if (room.Deck.Count == 0)
+            player.Hand.Clear();
+            if (player.Id == room.JudgeId) continue;
+
+            var fresh = pool.Where(card => !player.SeenCards.Contains(card))
+                .Take(GameData.HandSize).ToList();
+            if (fresh.Count < GameData.HandSize)
             {
-                // دسته تمام شد: کارت‌هایی که در دست کسی نیستند دوباره بر می‌خورند.
-                var inHands = new HashSet<int>(room.Players.SelectMany(p => p.Hand));
-                inHands.UnionWith(room.Subs.Values);
-                room.Deck = Shuffled(Enumerable.Range(0, GameData.CardCount).Where(c => !inHands.Contains(c)));
-                if (room.Deck.Count == 0) break;
+                // فقط وقتی کارت ندیده برای این بازیکن نمانده، از کارت‌های قبلی خودش پر می‌شود.
+                fresh.AddRange(pool.Where(card => !fresh.Contains(card))
+                    .Take(GameData.HandSize - fresh.Count));
             }
-            outCards.Add(room.Deck[^1]);
-            room.Deck.RemoveAt(room.Deck.Count - 1);
+            foreach (var card in fresh) pool.Remove(card);
+            player.Hand.AddRange(Shuffled(fresh));
+            player.SeenCards.UnionWith(fresh);
         }
-        return outCards;
+        room.Deck = pool;
     }
 
     private List<T> Shuffled<T>(IEnumerable<T> items)

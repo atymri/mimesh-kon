@@ -382,7 +382,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
     const sent = S.submitted.includes(me.id);
     if (!iAmJudge && !sent) {
       body += `${prompt}
-      <p class="handNote">دستت ثابته؛ کارتی که می‌فرستی از دستت حذف می‌شه</p>
+      <p class="handNote">کارت خنده‌دارتر رو انتخاب کن</p>
       <div class="hand ${animate ? 'deal' : ''}">${(S.myHand || []).map((c, i) =>
         `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" ${cardSize(c)} alt="" loading="lazy" decoding="async"></button>`).join('')}
       </div>

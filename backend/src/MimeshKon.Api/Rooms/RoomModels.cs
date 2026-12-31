@@ -13,6 +13,8 @@ public sealed class Player
     public bool Connected { get; set; } = true;
     public int Score { get; set; }
     public List<int> Hand { get; } = new();
+    // کارت‌هایی که در همین بازی به این بازیکن داده شده‌اند تا دست تازه تا جای ممکن تکراری نباشد.
+    public HashSet<int> SeenCards { get; } = new();
     // بازیکن خودکار «بازی سریع»؛ به فرانت فرستاده نمی‌شود.
     public bool IsBot { get; init; }
 }

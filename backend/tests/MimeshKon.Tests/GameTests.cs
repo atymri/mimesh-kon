@@ -109,9 +109,14 @@ public class GameTests
     }
 
     [Fact]
-    public void PickWinner_OnlyJudgeScoresAndAdvanceDoesNotRefillHands()
+    public void PickWinner_OnlyJudgeScoresAndAdvanceDealsFreshTenCards()
     {
         var rooms = PlayingRoom();
+        var firstHands = new Dictionary<string, HashSet<int>>
+        {
+            ["g1"] = rooms.StateForPlayer("g1")!.MyHand.ToHashSet(),
+            ["g2"] = rooms.StateForPlayer("g2")!.MyHand.ToHashSet(),
+        };
         rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
         rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]);
 
@@ -128,25 +133,42 @@ public class GameTests
         var next = rooms.Advance("host");
         Assert.True(next.Ok);
         Assert.Equal(2, next.State!.Round);
-        // راند بعد با نوشتن جملهٔ قاضی شروع می‌شود و دست پر نمی‌شود.
+        // راند بعد با نوشتن جملهٔ قاضی شروع می‌شود و هر بازیکن ۱۰ کارت تازه دارد.
         Assert.Equal(RoomPhases.Writing, next.State.Phase);
         Assert.Equal("", next.State.Sentence);
-        Assert.Equal(9, rooms.StateForPlayer("g1")!.MyHand.Count);
-        Assert.Equal(9, rooms.StateForPlayer("g2")!.MyHand.Count);
+        foreach (var id in new[] { "g1", "g2" })
+        {
+            var hand = rooms.StateForPlayer(id)!.MyHand;
+            Assert.Equal(GameData.HandSize, hand.Count);
+            Assert.Equal(hand.Count, hand.Distinct().Count());
+            Assert.Empty(hand.Intersect(firstHands[id]));
+        }
+        Assert.Empty(rooms.StateForPlayer("g1")!.MyHand
+            .Intersect(rooms.StateForPlayer("g2")!.MyHand));
     }
 
     [Fact]
     public void FullGame_SixRoundsSameJudgeThenEndedAndPlayAgain()
     {
         var rooms = StartedRoom();
+        var seen = new Dictionary<string, HashSet<int>> { ["g1"] = new(), ["g2"] = new() };
         for (var round = 1; round <= GameData.Rounds; round++)
         {
             var state = rooms.StateForPlayer("host")!;
             Assert.Equal(round, state.Round);
             Assert.Equal("host", state.JudgeId); // قاضی تا آخر بازی ثابت است
             Assert.Equal(RoomPhases.Writing, state.Phase);
-            // دست از ۱۰ شروع می‌شود و هر راند یکی کمتر است؛ راند ۶ پنج کارت.
-            Assert.Equal(11 - round, rooms.StateForPlayer("g1")!.MyHand.Count);
+            // هر راند دست تازهٔ ۱۰ کارته است و کارت قبلی همان بازیکن برنمی‌گردد.
+            foreach (var id in new[] { "g1", "g2" })
+            {
+                var hand = rooms.StateForPlayer(id)!.MyHand;
+                Assert.Equal(GameData.HandSize, hand.Count);
+                Assert.Equal(hand.Count, hand.Distinct().Count());
+                Assert.Empty(hand.Intersect(seen[id]));
+                seen[id].UnionWith(hand);
+            }
+            Assert.Empty(rooms.StateForPlayer("g1")!.MyHand
+                .Intersect(rooms.StateForPlayer("g2")!.MyHand));
             Assert.True(rooms.SubmitSentence("host", $"جملهٔ راند {round}").Ok);
             rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
             rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]);
@@ -167,6 +189,38 @@ public class GameTests
         Assert.All(again.State.Players, p => Assert.Equal(0, p.Score));
         Assert.True(again.State.Players.Single(p => p.Host).Ready);
         Assert.False(again.State.Players.Single(p => p.Id == "g1").Ready);
+    }
+
+    [Fact]
+    public void FullRoom_EveryRoundFreshTenWithoutOwnRepeats()
+    {
+        var rooms = Service();
+        rooms.CreateRoom("host", Id("host", "میزبان"));
+        var ids = new[] { "g1", "g2", "g3", "g4", "g5" };
+        foreach (var id in ids)
+        {
+            rooms.JoinRoom(id, "1234", Id(id, id));
+            rooms.ToggleReady(id);
+        }
+        Assert.True(rooms.StartGame("host").Ok);
+        var seen = ids.ToDictionary(id => id, _ => new HashSet<int>());
+        for (var round = 1; round <= GameData.Rounds; round++)
+        {
+            var hands = ids.Select(id => rooms.StateForPlayer(id)!.MyHand).ToList();
+            Assert.All(hands, hand => Assert.Equal(GameData.HandSize, hand.Count));
+            Assert.Equal(ids.Length * GameData.HandSize, hands.SelectMany(h => h).Distinct().Count());
+            for (var i = 0; i < ids.Length; i++)
+            {
+                Assert.Empty(hands[i].Intersect(seen[ids[i]]));
+                seen[ids[i]].UnionWith(hands[i]);
+            }
+            Assert.True(rooms.SubmitSentence("host", $"جملهٔ راند {round}").Ok);
+            foreach (var id in ids)
+                Assert.True(rooms.SubmitCard(id, rooms.StateForPlayer(id)!.MyHand[0]).Ok);
+            Assert.True(rooms.PickWinner("host", 0).Ok);
+            Assert.True(rooms.Advance("host").Ok);
+        }
+        Assert.Equal(RoomPhases.Ended, rooms.StateForPlayer("host")!.Phase);
     }
 
     [Fact]

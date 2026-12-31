@@ -228,7 +228,7 @@ export const CARDS = [
 ];
 
 export const ROUNDS = 6;
-// دست با ۱۰ کارت شروع می‌شود و پر نمی‌شود: راند ۱ ده کارت، راند ۶ پنج کارت.
+// هر راند دست تازهٔ ۱۰ کارته و رندوم داده می‌شود.
 export const HAND = 10;
 export const MAXP = 6;
 export const MINP = 3;

@@ -49,10 +49,14 @@ public class QuickTests
         var rooms = new RoomService(() => "7777", () => now, max => max - 1);
         rooms.QuickPlay("me", Me());
         var sentences = new HashSet<string>();
+        var handsByRound = new Dictionary<int, List<int>>();
         var guard = 0;
         while (rooms.StateForPlayer("me")!.Phase != RoomPhases.Ended && guard++ < 500)
         {
             var state = rooms.StateForPlayer("me")!;
+            if (state.Phase == RoomPhases.Writing && state.JudgeId != "me"
+                && !handsByRound.ContainsKey(state.Round))
+                handsByRound[state.Round] = state.MyHand.ToList();
             if (state.Phase == RoomPhases.Writing && state.JudgeId == "me")
                 Assert.True(rooms.SubmitSentence("me", "جملهٔ خودم").Ok);
             else if (state.Phase == RoomPhases.Submit && state.JudgeId != "me"
@@ -77,6 +81,15 @@ public class QuickTests
         Assert.Equal(GameData.Rounds, ended.Players.Sum(p => p.Score));
         // جمله‌های قاضی خودکار متنوع‌اند و تکرار نمی‌شوند.
         Assert.True(sentences.Count >= 3, string.Join(" | ", sentences));
+        // در بازی سریع هم هر راند دست تازهٔ ۱۰ کارته است و کارت قبلی خود بازیکن برنمی‌گردد.
+        Assert.Equal(GameData.Rounds, handsByRound.Count);
+        Assert.All(handsByRound.Values, hand =>
+        {
+            Assert.Equal(GameData.HandSize, hand.Count);
+            Assert.Equal(hand.Count, hand.Distinct().Count());
+        });
+        Assert.Equal(GameData.Rounds * GameData.HandSize,
+            handsByRound.Values.SelectMany(h => h).Distinct().Count());
 
         var again = rooms.PlayAgain("me");
         Assert.True(again.Ok, again.Error);
