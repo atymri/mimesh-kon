@@ -15,19 +15,21 @@ export function hubHttpUrl(base) {
   return base.replace(/\/$/, '') + '/hubs/room';
 }
 
-export function hubWsUrl(base, connectionToken) {
+export function hubWsUrl(base, connectionToken, accessToken) {
   const http = hubHttpUrl(base);
   const ws = http.startsWith('https://')
     ? 'wss://' + http.slice('https://'.length)
     : 'ws://' + http.slice('http://'.length);
-  return ws + '?id=' + encodeURIComponent(connectionToken);
+  return ws + '?id=' + encodeURIComponent(connectionToken)
+    + (accessToken ? '&access_token=' + encodeURIComponent(accessToken) : '');
 }
 
 export class RoomConnection {
-  constructor(baseUrl, { onRoomUpdated, onClose } = {}) {
+  constructor(baseUrl, { onRoomUpdated, onClose, accessToken } = {}) {
     this.baseUrl = baseUrl;
     this.onRoomUpdated = onRoomUpdated;
     this.onClose = onClose;
+    this.accessToken = accessToken;
     this.ws = null;
     this.nextId = 1;
     this.pending = new Map();
@@ -57,16 +59,20 @@ export class RoomConnection {
   }
 
   async connect() {
+    const token = typeof this.accessToken === 'function'
+      ? await this.accessToken() : this.accessToken;
     const res = await fetch(hubHttpUrl(this.baseUrl) + '/negotiate?negotiateVersion=1', {
       method: 'POST',
+      headers: token ? { Authorization: 'Bearer ' + token } : {},
     });
     if (!res.ok) throw new Error('negotiate failed: ' + res.status);
     const info = await res.json();
-    const token = info.connectionToken || info.connectionId;
-    if (!token) throw new Error('negotiate: no connection token');
+    const connectionToken = info.connectionToken || info.connectionId;
+    if (!connectionToken) throw new Error('negotiate: no connection token');
+    this._accessToken = token;
 
     await new Promise((resolve, reject) => {
-      const ws = new WebSocket(hubWsUrl(this.baseUrl, token));
+      const ws = new WebSocket(hubWsUrl(this.baseUrl, connectionToken, this._accessToken));
       this.ws = ws;
       let handshaken = false;
       const failTimer = setTimeout(() => {

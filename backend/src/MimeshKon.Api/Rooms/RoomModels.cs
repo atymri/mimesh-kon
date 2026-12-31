@@ -2,8 +2,12 @@ namespace MimeshKon.Api.Rooms;
 
 public sealed class Player
 {
-    public required string Id { get; init; }
+    // Id شناسهٔ اتصال SignalR است و با وصل شدن دوباره عوض می‌شود؛ UserId حساب کاربری ثابت است.
+    public required string Id { get; set; }
+    public required string UserId { get; init; }
     public required string Name { get; set; }
+    public string Username { get; set; } = "";
+    public string? AvatarUrl { get; set; }
     public bool Ready { get; set; }
     public bool Host { get; set; }
     public bool Connected { get; set; } = true;
@@ -41,11 +45,14 @@ public static class RoomPhases
     public const string Ended = "ended";
 }
 
-// نمای وضعیت اتاق برای یک بازیکن مشخص؛ هر بازیکن فقط دست خودش را می‌بیند
-// و تا مرحلهٔ قضاوت، کارت‌های فرستاده‌شده پنهان‌اند (مقدار -۱)؛ در قضاوت صاحب هر کارت معلوم است.
-public sealed record PlayerDto(string Id, string Name, bool Ready, bool Host, bool Connected, int Score);
+// نمای وضعیت اتاق برای یک بازیکن مشخص؛ هر بازیکن فقط دست خودش را می‌بیند.
+// در قضاوت کارت‌ها ناشناس‌اند: فقط شمارهٔ جایگاه و خود کارت می‌رود، نه صاحبش.
+// صاحب کارت فقط در نتیجه (برنده) معلوم می‌شود.
+public sealed record PlayerDto(string Id, string UserId, string Name, string Username,
+    string? AvatarUrl, bool Ready, bool Host, bool Connected, int Score);
 
 public sealed record WinnerDto(string Owner, int Card);
+public sealed record JudgingCardDto(int Slot, int Card);
 
 public sealed record RoomStateDto(
     string Code,
@@ -55,10 +62,13 @@ public sealed record RoomStateDto(
     int Round,
     string Sentence,
     IReadOnlyList<int> MyHand,
-    IReadOnlyDictionary<string, int> Subs,
-    IReadOnlyList<string> SubOrder,
+    IReadOnlyList<string> Submitted,
+    IReadOnlyList<JudgingCardDto> JudgingCards,
     WinnerDto? Winner,
     string EndMsg);
+
+// هویت بازیکن از حساب کاربری می‌آید، نه از متن ارسالی فرانت.
+public sealed record PlayerIdentity(string UserId, string Name, string Username, string? AvatarUrl);
 
 // نتیجهٔ هر عملیات هاب؛ خطا پیام فارسی آمادهٔ نمایش به بازیکن است.
 public sealed record RoomResultDto(bool Ok, string? Error, string? YouId, RoomStateDto? State)

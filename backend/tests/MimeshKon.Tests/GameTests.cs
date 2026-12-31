@@ -6,15 +6,16 @@ namespace MimeshKon.Tests;
 // فاز ۲: بازی کامل روی سرور، از شروع تا رتبه‌بندی و «یه دست دیگه».
 public class GameTests
 {
+    private static PlayerIdentity Id(string id, string name) => new(id + "-user", name, id, null);
     // تصادفی قطعی: همیشه صفر، پس قاضی نفر اول (میزبان) می‌شود.
     private static RoomService Service() => new(() => "1234", null, _ => 0);
 
     private static RoomService StartedRoom()
     {
         var rooms = Service();
-        rooms.CreateRoom("host", "میزبان");
-        rooms.JoinRoom("g1", "1234", "سارا");
-        rooms.JoinRoom("g2", "1234", "رضا");
+        rooms.CreateRoom("host", Id("host", "میزبان"));
+        rooms.JoinRoom("g1", "1234", Id("g1", "سارا"));
+        rooms.JoinRoom("g2", "1234", Id("g2", "رضا"));
         rooms.ToggleReady("g1");
         rooms.ToggleReady("g2");
         var started = rooms.StartGame("host");
@@ -87,7 +88,8 @@ public class GameTests
 
         // بقیه فقط می‌بینند سارا فرستاده، نه کدام کارت را.
         var seenByG2 = rooms.StateForPlayer("g2")!;
-        Assert.Equal(-1, seenByG2.Subs["g1"]);
+        Assert.Contains("g1", seenByG2.Submitted);
+        Assert.Empty(seenByG2.JudgingCards);
         Assert.Equal(9, rooms.StateForPlayer("g1")!.MyHand.Count);
 
         var again = rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
@@ -97,8 +99,9 @@ public class GameTests
         var judging = rooms.SubmitCard("g2", g2Card);
         Assert.True(judging.Ok);
         Assert.Equal(RoomPhases.Judging, judging.State!.Phase);
-        Assert.Equal(card, judging.State.Subs["g1"]);
-        Assert.Equal(2, judging.State.SubOrder.Count);
+        // در قضاوت کارت‌ها ناشناس‌اند: فقط جایگاه و کارت، بدون صاحب.
+        Assert.Equal(2, judging.State.JudgingCards.Count);
+        Assert.Contains(judging.State.JudgingCards, c => c.Card == card);
     }
 
     [Fact]
@@ -108,11 +111,11 @@ public class GameTests
         rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
         rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]);
 
-        var notJudge = rooms.PickWinner("g1", "g1");
+        var notJudge = rooms.PickWinner("g1", 0);
         Assert.False(notJudge.Ok);
         Assert.Contains("قاضی", notJudge.Error);
 
-        var result = rooms.PickWinner("host", "g1");
+        var result = rooms.PickWinner("host", 1); // جایگاه ۱ کارت ساراست، ولی در قضاوت معلوم نیست
         Assert.True(result.Ok);
         Assert.Equal(RoomPhases.Result, result.State!.Phase);
         Assert.Equal("g1", result.State.Winner!.Owner);
@@ -143,7 +146,7 @@ public class GameTests
             Assert.True(rooms.SubmitSentence("host", $"جملهٔ راند {round}").Ok);
             rooms.SubmitCard("g1", rooms.StateForPlayer("g1")!.MyHand[0]);
             rooms.SubmitCard("g2", rooms.StateForPlayer("g2")!.MyHand[0]);
-            Assert.True(rooms.PickWinner("host", round % 2 == 0 ? "g2" : "g1").Ok);
+            Assert.True(rooms.PickWinner("host", round % 2 == 0 ? 0 : 1).Ok);
             Assert.True(rooms.Advance("host").Ok);
         }
 
@@ -172,7 +175,7 @@ public class GameTests
         var state = rooms.StateForPlayer("host")!;
         Assert.Equal(RoomPhases.Judging, state.Phase);
         Assert.False(state.Players.Single(p => p.Id == "g2").Connected);
-        Assert.True(rooms.PickWinner("host", "g1").Ok);
+        Assert.True(rooms.PickWinner("host", 0).Ok);
     }
 
     [Fact]
@@ -192,13 +195,13 @@ public class GameTests
     public void StartGame_NotReadyNamesWhoAndTooFewExplains()
     {
         var rooms = Service();
-        rooms.CreateRoom("host", "میزبان");
+        rooms.CreateRoom("host", Id("host", "میزبان"));
         var tooFew = rooms.StartGame("host");
         Assert.False(tooFew.Ok);
         Assert.Contains("حداقل 3 نفر", tooFew.Error);
 
-        rooms.JoinRoom("g1", "1234", "سارا");
-        rooms.JoinRoom("g2", "1234", "رضا");
+        rooms.JoinRoom("g1", "1234", Id("g1", "سارا"));
+        rooms.JoinRoom("g2", "1234", Id("g2", "رضا"));
         rooms.ToggleReady("g1");
         var notReady = rooms.StartGame("host");
         Assert.False(notReady.Ok);

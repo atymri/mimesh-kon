@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { CARDS, ROUNDS, HAND, COLLAGE } from '../src/js/data.js';
-import { avatarDataUri } from '../src/js/avatar.js';
+import { PROFILE_MEMES } from '../src/js/auth.js';
 import {
   createLobby, addPlayer, toggleReady, dropPlayer, viewFor,
   startGame, submitSentence, submitCard, pickWinner, advance,
@@ -32,10 +32,11 @@ test('داده: حداقل ۵۰ کارت تمیز تازه، عکس‌ها فا�
   assert.ok(COLLAGE.every((i) => i >= 0 && i < CARDS.length));
 });
 
-test('آواتار DiceBear برای هر اسم ثابت است', () => {
-  assert.equal(avatarDataUri('سارا'), avatarDataUri('سارا'));
-  assert.match(avatarDataUri('سارا'), /^data:image\/svg\+xml/);
-  assert.notEqual(avatarDataUri('سارا'), avatarDataUri('رضا'));
+test('عکس پروفایل: ۱۰ میم موکاپ، همه فایل واقعی‌اند', () => {
+  assert.equal(PROFILE_MEMES.length, 10);
+  for (const m of PROFILE_MEMES) {
+    assert.ok(existsSync(new URL(`../assets/profile/${m}.jpg`, import.meta.url)), m);
+  }
 });
 
 test('ورود: اتاق پر و وسط بازی رد می‌شود', () => {

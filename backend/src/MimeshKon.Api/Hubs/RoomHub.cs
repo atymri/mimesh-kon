@@ -1,24 +1,35 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using MimeshKon.Api.Rooms;
 
 namespace MimeshKon.Api.Hubs;
 
-// هاب اتاق و بازی: شناسهٔ بازیکن همان شناسهٔ اتصال SignalR است (بدون حساب کاربری).
+// هاب اتاق و بازی: بدون ورود با حساب کاربری (JWT) هیچ‌کس وارد اتاق نمی‌شود.
+// هویت بازیکن از ادعاهای توکن می‌آید، نه از متن ارسالی فرانت.
 // خطاها به‌صورت نتیجهٔ فارسی برمی‌گردند، نه استثنا، تا فرانت همان را نشان بدهد.
 // وضعیت برای هر بازیکن جدا فرستاده می‌شود، چون دست هرکس فقط برای خودش است.
+[Authorize]
 public sealed class RoomHub(RoomService rooms) : Hub
 {
-    public async Task<RoomResultDto> CreateRoom(string name)
+    private PlayerIdentity Identity => new(
+        Context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? Context.User?.FindFirstValue("sub") ?? "",
+        Context.User?.FindFirstValue("displayName") ?? "",
+        Context.User?.FindFirstValue(ClaimTypes.Name) ?? Context.User?.Identity?.Name ?? "",
+        Context.User?.FindFirstValue("avatarUrl"));
+
+    public async Task<RoomResultDto> CreateRoom()
     {
-        var result = rooms.CreateRoom(Context.ConnectionId, name);
+        var result = rooms.CreateRoom(Context.ConnectionId, Identity);
         if (result.Ok && result.State is not null)
             await Groups.AddToGroupAsync(Context.ConnectionId, result.State.Code);
         return result;
     }
 
-    public async Task<RoomResultDto> JoinRoom(string code, string name)
+    public async Task<RoomResultDto> JoinRoom(string code)
     {
-        var result = rooms.JoinRoom(Context.ConnectionId, code, name);
+        var result = rooms.JoinRoom(Context.ConnectionId, code, Identity);
         if (result.Ok && result.State is not null)
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, result.State.Code);
@@ -42,8 +53,8 @@ public sealed class RoomHub(RoomService rooms) : Hub
     public async Task<RoomResultDto> SubmitCard(int card) =>
         await ActAsync(rooms.SubmitCard(Context.ConnectionId, card));
 
-    public async Task<RoomResultDto> PickWinner(string ownerId) =>
-        await ActAsync(rooms.PickWinner(Context.ConnectionId, ownerId));
+    public async Task<RoomResultDto> PickWinner(int slot) =>
+        await ActAsync(rooms.PickWinner(Context.ConnectionId, slot));
 
     public async Task<RoomResultDto> Advance() => await ActAsync(rooms.Advance(Context.ConnectionId));
 

@@ -1,23 +1,58 @@
-// نقطهٔ ورود و سیم‌کشی: ساخت اتاق، ورود با کد یا QR، لابی و بازی کامل روی سرور (SignalR).
-// وضعیت بازی روی سرور مرجع است؛ این فایل فقط نمای هر بازیکن را از سرور می‌گیرد و intent می‌فرستد.
+// نقطهٔ ورود و سیم‌کشی: اکانت (Identity + JWT)، ساخت اتاق، ورود با کد یا QR،
+// لابی و بازی کامل روی سرور (SignalR). بدون ورود، ساخت و ورود به اتاق ممکن نیست.
 import { backendUrl } from './config.js';
 import { RoomConnection } from './signalr.js';
-import { renderHome, renderScan, renderConnecting, renderWaking, connStatus, renderGame } from './ui.js';
+import {
+  renderHomeOut, renderHomeIn, renderSignup, renderLogin, renderJoin, renderScan,
+  renderProfile, renderEditProfile, renderChangePassword,
+  renderConnecting, renderWaking, connStatus, renderGame,
+} from './ui.js';
+import {
+  currentUser, isLoggedIn, refresh, register, login, logout,
+  updateProfile, changePassword, shrinkAvatar, freshToken,
+} from './auth.js';
 import jsQR from './qr-scan.js';
 import { codeFromQr } from './qr-link.js';
 
 const app = document.querySelector('#app');
-const me = { id: null, name: localStorage.getItem('mimesh-name') || '' };
+const me = { id: null };
 let conn = null;
-let S = null; // آخرین نمای وضعیت از سرور
+let S = null;
 let errMsg = '';
-let selected = null; // کارت انتخاب‌شده در دست، قبل از فرستادن
-let draft = ''; // جملهٔ در حال نوشتن قاضی؛ با رندر دوباره پاک نمی‌شود
+let errField = '';
+let busy = false;
+let selected = null;
+let judgePick = null;
+let draft = '';
 let cancelled = false;
-let homeMode = null; // null | 'join'
 let scanStream = null;
 let resultTimer = null;
 let resultKey = '';
+let pendingRoom = null; // کد اتاق از لینک QR، قبل از ورود نگه داشته می‌شود
+
+const signupState = {
+  displayName: '', username: '', password: '',
+  avatarMeme: null, avatarBlob: null, avatarPreview: null,
+  onMeme(m) { this.avatarMeme = m; this.avatarBlob = null; this.avatarPreview = null; },
+  async onPhoto(file) {
+    this.avatarBlob = await shrinkAvatar(file);
+    this.avatarPreview = URL.createObjectURL(this.avatarBlob);
+    this.avatarMeme = null;
+    showSignup();
+  },
+};
+const loginState = { username: '', password: '' };
+const editState = {
+  displayName: '', avatarMeme: null, avatarBlob: null, avatarPreview: null,
+  onMeme(m) { this.avatarMeme = m; this.avatarBlob = null; this.avatarPreview = null; },
+  async onPhoto(file) {
+    this.avatarBlob = await shrinkAvatar(file);
+    this.avatarPreview = URL.createObjectURL(this.avatarBlob);
+    this.avatarMeme = null;
+    showEdit();
+  },
+};
+const passwordState = { current: '', next: '' };
 
 // تم روشن/تاریک با سوییچ ماه/خورشید؛ انتخاب ذخیره می‌شود.
 const themeBtn = document.createElement('button');
@@ -33,54 +68,189 @@ setTheme(localStorage.getItem('mimesh-theme') === 'dark'
   || (!localStorage.getItem('mimesh-theme')
     && matchMedia('(prefers-color-scheme: dark)').matches));
 themeBtn.onclick = () => setTheme(!document.body.classList.contains('dark'));
-document.querySelector('.wrap').appendChild(themeBtn);
+document.body.appendChild(themeBtn);
 
 function home() {
   stopScan();
-  renderHome(app, {
-    name: me.name,
+  if (!isLoggedIn()) {
+    renderHomeOut(app, {
+      errMsg,
+      onSignup: () => { errMsg = ''; errField = ''; showSignup(); },
+      onLogin: () => { errMsg = ''; errField = ''; showLogin(); },
+    });
+    return;
+  }
+  renderHomeIn(app, {
+    user: currentUser,
     errMsg,
-    mode: homeMode,
-    onCreate: () => { if (saveName()) enterRoom(() => conn.invoke('CreateRoom', me.name), 'داریم اتاق می‌سازیم…'); },
-    onJoinMode: () => { if (saveName()) { homeMode = 'join'; errMsg = ''; home(); } },
-    onJoin: (code) => joinWithCode(code),
-    onScan: () => { if (saveName()) startScan(); },
-    onBack: () => { homeMode = null; errMsg = ''; home(); },
+    onCreate: () => enterRoom(() => conn.invoke('CreateRoom'), 'داریم اتاق می‌سازیم…'),
+    onJoin: () => { errMsg = ''; showJoin(''); },
+    onScan: () => { errMsg = ''; startScan(); },
+    onProfile: () => { errMsg = ''; showProfile(); },
+  });
+}
+
+function afterAuth() {
+  errMsg = '';
+  errField = '';
+  if (pendingRoom) {
+    const code = pendingRoom;
+    pendingRoom = null;
+    joinWithCode(code);
+  } else home();
+}
+
+function showSignup() {
+  renderSignup(app, {
+    state: signupState, errMsg, errField, busy,
+    rerender: showSignup,
+    onLogin: () => { errMsg = ''; errField = ''; showLogin(); },
+    onSubmit: async () => {
+      if (busy) return;
+      busy = true; errMsg = ''; errField = ''; showSignup();
+      try {
+        await register(signupState);
+        signupState.password = '';
+        busy = false;
+        afterAuth();
+      } catch (e) {
+        busy = false;
+        errMsg = e.message; errField = e.field || '';
+        showSignup();
+      }
+    },
+  });
+}
+
+function showLogin() {
+  renderLogin(app, {
+    state: loginState, errMsg, busy,
+    onSignup: () => { errMsg = ''; errField = ''; showSignup(); },
+    onSubmit: async () => {
+      if (busy) return;
+      busy = true; errMsg = ''; showLogin();
+      try {
+        await login(loginState.username.trim(), loginState.password);
+        loginState.password = '';
+        busy = false;
+        afterAuth();
+      } catch (e) {
+        busy = false;
+        errMsg = e.message;
+        showLogin();
+      }
+    },
+  });
+}
+
+function showJoin(code) {
+  renderJoin(app, {
+    code, errMsg,
+    onSubmit: (c) => joinWithCode(c),
+    onScan: () => { errMsg = ''; startScan(); },
+    onBack: () => { errMsg = ''; home(); },
   });
 }
 
 function joinWithCode(code) {
   const clean = String(code || '').replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).trim();
-  if (!/^\d{4}$/.test(clean)) { errMsg = 'کد اتاق چهار رقمه.'; homeMode = 'join'; home(); return; }
-  if (saveName()) enterRoom(() => conn.invoke('JoinRoom', clean, me.name), 'داریم وارد اتاق می‌شیم…');
+  if (!/^\d{4}$/.test(clean)) { errMsg = 'کد اتاق چهار رقمه.'; showJoin(clean); return; }
+  if (!isLoggedIn()) { pendingRoom = clean; errMsg = ''; showLogin(); return; }
+  enterRoom(() => conn.invoke('JoinRoom', clean), 'داریم وارد اتاق می‌شیم…');
 }
 
-function saveName() {
-  const el = app.querySelector('#name');
-  const n = (el ? el.value : me.name).trim();
-  if (!n) { errMsg = 'اول اسمت رو بنویس.'; home(); return false; }
-  me.name = n;
-  localStorage.setItem('mimesh-name', n);
-  errMsg = '';
-  return true;
+function showProfile() {
+  renderProfile(app, {
+    user: currentUser,
+    onEdit: () => {
+      editState.displayName = currentUser.displayName;
+      editState.avatarMeme = currentUser.avatarKind === 'meme' ? currentUser.avatarMeme : null;
+      editState.avatarBlob = null;
+      editState.avatarPreview = currentUser.avatarKind === 'upload' ? currentUser.avatarUrl : null;
+      errMsg = '';
+      showEdit();
+    },
+    onPassword: () => { passwordState.current = ''; passwordState.next = ''; errMsg = ''; errField = ''; showPassword(); },
+    onLogout: async () => {
+      await logout();
+      errMsg = '';
+      home();
+    },
+    onBack: () => home(),
+  });
+}
+
+function showEdit() {
+  renderEditProfile(app, {
+    state: editState, errMsg, busy,
+    rerender: showEdit,
+    onBack: () => { errMsg = ''; showProfile(); },
+    onSubmit: async () => {
+      if (busy) return;
+      busy = true; errMsg = ''; showEdit();
+      try {
+        await updateProfile(editState);
+        busy = false;
+        showProfile();
+      } catch (e) {
+        busy = false;
+        errMsg = e.message;
+        showEdit();
+      }
+    },
+  });
+}
+
+function showPassword() {
+  renderChangePassword(app, {
+    state: passwordState, errMsg, errField, busy,
+    onBack: () => { errMsg = ''; errField = ''; showProfile(); },
+    onSubmit: async () => {
+      if (busy) return;
+      busy = true; errMsg = ''; errField = ''; showPassword();
+      try {
+        await changePassword(passwordState.current, passwordState.next);
+        passwordState.current = ''; passwordState.next = '';
+        busy = false;
+        showProfile();
+      } catch (e) {
+        busy = false;
+        errMsg = e.message; errField = e.field || '';
+        showPassword();
+      }
+    },
+  });
 }
 
 // اسکن QR با دوربین؛ اگر دوربین یا اجازه نشد، پیام فارسی واضح و ورود با کد همچنان هست.
 async function startScan() {
   errMsg = '';
-  const video = renderScan(app, { errMsg, onCancel: () => { stopScan(); home(); } });
+  const video = renderScan(app, {
+    errMsg,
+    onJoin: () => { stopScan(); errMsg = ''; showJoin(''); },
+    onBack: () => { stopScan(); home(); },
+  });
   if (!navigator.mediaDevices?.getUserMedia) {
-    errMsg = 'دوربین روی این مرورگر در دسترس نیست؛ با کد وارد شو.';
-    homeMode = 'join'; home(); return;
+    renderScan(app, {
+      errMsg: 'دوربین روی این مرورگر در دسترس نیست؛ با کد وارد شو.',
+      onJoin: () => { errMsg = ''; showJoin(''); },
+      onBack: () => home(),
+    });
+    return;
   }
   try {
     scanStream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'environment' }, audio: false,
     });
   } catch (e) {
-    errMsg = 'اجازهٔ دوربین داده نشد؛ با کد وارد شو.';
-    homeMode = 'join'; home(); return;
+    renderScan(app, {
+      errMsg: 'اجازهٔ دوربین داده نشد؛ با کد وارد شو.',
+      onJoin: () => { errMsg = ''; showJoin(''); },
+      onBack: () => home(),
+    });
+    return;
   }
+  video.hidden = false;
   video.srcObject = scanStream;
   await video.play().catch(() => {});
   const canvas = document.createElement('canvas');
@@ -121,8 +291,6 @@ function isHost() {
   return !!(S && S.players.some((p) => p.id === me.id && p.host));
 }
 
-// هر عملیات بازی از سرور جواب می‌گیرد؛ خطا همان پیام فارسی سرور است و روی صفحه می‌نشیند،
-// تا هیچ دکمه‌ای بی‌صدا هیچ‌کاری نکند.
 async function act(target, ...args) {
   if (!conn) return;
   try {
@@ -132,6 +300,7 @@ async function act(target, ...args) {
     } else {
       errMsg = '';
       selected = null;
+      judgePick = null;
       if (target === 'SubmitSentence') draft = '';
       if (result.state) S = result.state;
     }
@@ -142,7 +311,7 @@ async function act(target, ...args) {
 function render() {
   if (!S) { home(); return; }
   renderGame(app, {
-    S, me, isHost: isHost(), selected, errMsg, draft,
+    S, me, isHost: isHost(), selected, judgePick, errMsg, draft,
     joinUrl: `${location.origin}${location.pathname}?room=${S.code}`,
     handlers: {
       leave,
@@ -150,20 +319,20 @@ function render() {
       intent: (d) => {
         if (!conn) return;
         if (d.t === 'ready') conn.send('ToggleReady');
-        else if (d.t === 'pick') act('PickWinner', d.owner);
       },
       start: () => act('StartGame'),
       again: () => act('PlayAgain'),
       send: () => { if (selected != null) act('SubmitCard', selected); },
       sendSentence: () => act('SubmitSentence', draft),
+      pick: () => { if (judgePick != null) act('PickWinner', judgePick); },
       selectCard: (card) => { selected = selected === card ? null : card; errMsg = ''; render(); },
+      selectSlot: (slot) => { judgePick = slot; errMsg = ''; render(); },
     },
   });
   maybeAutoAdvance();
 }
 
 // نتیجه کوتاه است و خودش می‌رود راند بعد؛ صفحهٔ امتیاز جداگانه‌ای در کار نیست.
-// جلو بردن با قاضی یا میزبان است تا اگر یکی قطع شد بازی گیر نکند.
 function maybeAutoAdvance() {
   const key = S && S.phase === 'result' ? `${S.code}:${S.round}` : '';
   if (!key) { clearTimeout(resultTimer); resultKey = ''; return; }
@@ -176,13 +345,15 @@ function maybeAutoAdvance() {
 }
 
 async function enterRoom(action, title) {
+  if (!isLoggedIn()) { errMsg = ''; showLogin(); return; }
   cancelled = false;
-  homeMode = null;
   renderConnecting(app, title, () => { cancelled = true; cleanup(); S = null; home(); });
   conn = new RoomConnection(backendUrl(), {
+    accessToken: () => freshToken(),
     onRoomUpdated: (state) => {
-      // با عوض شدن مرحله، خطای قبلی دیگر معنی ندارد.
-      if (!S || S.phase !== state.phase || S.round !== state.round) { errMsg = ''; selected = null; }
+      if (!S || S.phase !== state.phase || S.round !== state.round) {
+        errMsg = ''; selected = null; judgePick = null;
+      }
       S = state;
       render();
     },
@@ -216,6 +387,7 @@ async function enterRoom(action, title) {
     S = result.state;
     errMsg = '';
     selected = null;
+    judgePick = null;
     draft = '';
     render();
   } catch (e) {
@@ -235,21 +407,19 @@ function leave() {
   S = null;
   me.id = null;
   selected = null;
+  judgePick = null;
   draft = '';
   errMsg = '';
   cleanup();
   home();
 }
 
-// باز شدن لینک QR مستقیم وارد همان اتاق می‌شود؛ اگر اسم ذخیره نباشد اول اسم را می‌پرسد.
-const roomParam = new URLSearchParams(location.search).get('room');
-if (roomParam && /^\d{4}$/.test(roomParam) && me.name) {
-  joinWithCode(roomParam);
-} else {
-  if (roomParam && /^\d{4}$/.test(roomParam)) homeMode = 'join';
-  home();
-  if (homeMode === 'join') {
-    const codeEl = app.querySelector('#code');
-    if (codeEl) codeEl.value = roomParam;
-  }
-}
+// شروع: نشست قبلی با رفرش‌توکن برگردانده می‌شود؛ لینک QR بعد از ورود مستقیم وارد اتاق می‌شود.
+(async () => {
+  const roomParam = new URLSearchParams(location.search).get('room');
+  if (roomParam && /^\d{4}$/.test(roomParam)) pendingRoom = roomParam;
+  renderConnecting(app, 'داریم وصل می‌شیم…', () => { cancelled = true; home(); });
+  await refresh();
+  if (cancelled) return;
+  afterAuth();
+})();

@@ -1,3 +1,11 @@
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+using MimeshKon.Api.Auth;
 using MimeshKon.Api.Hubs;
 using MimeshKon.Api.Rooms;
 
@@ -7,6 +15,86 @@ var builder = WebApplication.CreateBuilder(args);
 var port = Environment.GetEnvironmentVariable("PORT");
 if (!string.IsNullOrWhiteSpace(port))
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+
+// سقف آپلود عکس پروفایل یک مگابایت است؛ بدنهٔ درخواست کمی بیشتر جا دارد.
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 2 * 1024 * 1024);
+
+// دیتابیس SQLite داخل App_Data است: روی هاست رایگان سبک است، به ساخت دیتابیس در پنل
+// نیاز ندارد و فایلش با آپلود زیپ تازه پاک نمی‌شود. مسیر با ConnectionStrings__Default عوض می‌شود.
+var connectionString = builder.Configuration.GetConnectionString("Default");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    var dataDir = Path.Combine(builder.Environment.ContentRootPath, "App_Data");
+    Directory.CreateDirectory(dataDir);
+    connectionString = $"Data Source={Path.Combine(dataDir, "mimesh.db")}";
+}
+builder.Services.AddDbContext<AppDbContext>(o => o.UseSqlite(connectionString));
+
+// حساب کاربری با Microsoft Identity: هش رمز، نام کاربری یکتا و قفل بعد از تلاش ناموفق.
+builder.Services.AddIdentityCore<AppUser>(options =>
+    {
+        options.Password.RequiredLength = 8;
+        options.Password.RequireDigit = false;
+        options.Password.RequireLowercase = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireNonAlphanumeric = false;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+        options.Lockout.AllowedForNewUsers = true;
+        options.User.RequireUniqueEmail = false;
+        options.User.AllowedUserNameCharacters =
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-";
+    })
+    .AddEntityFrameworkStores<AppDbContext>();
+
+builder.Services.AddScoped<TokenService>();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<TokenService>((options, tokens) =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = TokenService.Issuer,
+            ValidateAudience = true,
+            ValidAudience = TokenService.Audience,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = tokens.SigningKey,
+            NameClaimType = ClaimTypes.Name,
+        };
+        // SignalR توکن را در کوئری access_token می‌فرستد، چون هدر در WebSocket نمی‌شود.
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                if (!string.IsNullOrEmpty(accessToken)
+                    && context.HttpContext.Request.Path.StartsWithSegments("/hubs"))
+                    context.Token = accessToken;
+                return Task.CompletedTask;
+            },
+        };
+    });
+builder.Services.AddAuthorization();
+
+// محدودیت نرخ روی ورود و ثبت‌نام، جدا برای هر IP.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0,
+            }));
+});
 
 builder.Services.AddSingleton<RoomService>();
 builder.Services.AddSignalR(options =>
@@ -25,21 +113,35 @@ builder.Services.AddCors(options =>
     options.AddPolicy("frontend", policy => policy
         .WithOrigins(corsOrigins)
         .AllowAnyHeader()
-        .AllowAnyMethod());
+        .AllowAnyMethod()
+        .AllowCredentials());
 });
 
 var app = builder.Build();
 
-app.UseCors("frontend");
+// ساخت جدول‌های Identity و رفرش‌توکن در اولین اجرا؛ مهاجرت دستی لازم نیست.
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.EnsureCreated();
+}
 
-// فرانت از همین بک‌اند سرو می‌شود (wwwroot داخل خروجی publish) تا هم‌مبدأ باشد
-// و بدون انتظار برای HTTPS یا GitHub Pages، روی HTTP هم ساخت اتاق کار کند.
+app.UseCors("frontend");
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+
+// فرانت از همین بک‌اند سرو می‌شود (wwwroot داخل خروجی publish) تا هم‌مبدأ باشد.
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
 // برای بیدار کردن سرور خوابیده و چک سلامت دیپلوی؛ فرانت قبل از وصل شدن همین را می‌زند.
 app.MapGet("/health", () => Results.Ok(new { ok = true, service = "mimesh-kon" }));
 
-app.MapHub<RoomHub>("/hubs/room");
+app.MapAuth();
+app.MapHub<RoomHub>("/hubs/room").RequireAuthorization();
 
 app.Run();
+
+// برای تست یکپارچهٔ بک‌اند.
+public partial class Program;

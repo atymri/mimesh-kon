@@ -43,6 +43,11 @@ test('آدرس هاب: https به wss و http به ws تبدیل می‌شود',
     hubWsUrl('http://127.0.0.1:5080', 'abc'),
     'ws://127.0.0.1:5080/hubs/room?id=abc',
   );
+  // توکن JWT در کوئری access_token می‌رود تا هاب بدون ورود باز نشود.
+  assert.equal(
+    hubWsUrl('https://example.runasp.net', 'abc', 'jwt.token'),
+    'wss://example.runasp.net/hubs/room?id=abc&access_token=jwt.token',
+  );
 });
 
 test('QR لابی لینک ورود است و اسکنش کد اتاق را می‌دهد', () => {

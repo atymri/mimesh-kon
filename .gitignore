@@ -1,3 +1,7 @@
 backend/**/bin/
 backend/**/obj/
 backend/artifacts/
+App_Data/
+*.db
+*.db-shm
+*.db-wal

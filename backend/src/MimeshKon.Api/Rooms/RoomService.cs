@@ -29,11 +29,8 @@ public sealed class RoomService
         _nextInt = nextInt ?? (max => RandomNumberGenerator.GetInt32(max));
     }
 
-    public RoomResultDto CreateRoom(string playerId, string? name)
+    public RoomResultDto CreateRoom(string playerId, PlayerIdentity identity)
     {
-        var cleanName = CleanName(name);
-        if (cleanName is null)
-            return RoomResultDto.Fail("اول اسمت رو بنویس.");
 
         lock (_gate)
         {
@@ -53,18 +50,15 @@ public sealed class RoomService
                 return RoomResultDto.Fail("اتاق ساخته نشد، دوباره بزن.");
 
             var room = new Room { Code = code, LastActivityUtc = _now() };
-            room.Players.Add(new Player { Id = playerId, Name = cleanName, Ready = true, Host = true });
+            room.Players.Add(NewPlayer(playerId, identity, ready: true, host: true));
             _roomsByCode[code] = room;
             _roomCodeByPlayerId[playerId] = code;
             return Ok(playerId, room);
         }
     }
 
-    public RoomResultDto JoinRoom(string playerId, string? code, string? name)
+    public RoomResultDto JoinRoom(string playerId, string? code, PlayerIdentity identity)
     {
-        var cleanName = CleanName(name);
-        if (cleanName is null)
-            return RoomResultDto.Fail("اول اسمت رو بنویس.");
         var cleanCode = (code ?? "").Trim();
         if (cleanCode.Length != 4 || !cleanCode.All(char.IsDigit))
             return RoomResultDto.Fail("کد اتاق چهار رقمه.");
@@ -73,13 +67,35 @@ public sealed class RoomService
         {
             if (!_roomsByCode.TryGetValue(cleanCode, out var room))
                 return RoomResultDto.Fail("اتاقی با این کد پیدا نشد. کد رو چک کن و دوباره بزن.");
+
+            // همان حساب اگر قبلاً در اتاق بوده، به جای خودش برمی‌گردد (وصل شدن دوباره).
+            var existing = room.Players.FirstOrDefault(p => p.UserId == identity.UserId);
+            if (existing is not null)
+            {
+                if (existing.Id != playerId)
+                {
+                    _roomCodeByPlayerId.Remove(existing.Id);
+                    if (room.JudgeId == existing.Id) room.JudgeId = playerId;
+                    if (room.Subs.Remove(existing.Id, out var sent)) room.Subs[playerId] = sent;
+                    room.SubOrder = room.SubOrder.Select(o => o == existing.Id ? playerId : o).ToList();
+                    if (room.WinnerOwner == existing.Id) room.WinnerOwner = playerId;
+                    existing.Id = playerId;
+                }
+                existing.Name = identity.Name;
+                existing.Username = identity.Username;
+                existing.AvatarUrl = identity.AvatarUrl;
+                existing.Connected = true;
+                _roomCodeByPlayerId[playerId] = cleanCode;
+                room.LastActivityUtc = _now();
+                return Ok(playerId, room);
+            }
             if (room.Phase != RoomPhases.Lobby)
                 return RoomResultDto.Fail("بازی شروع شده، نمی‌تونی وسطش بیای.");
             if (room.Players.Count(p => p.Connected) >= MaxPlayers)
                 return RoomResultDto.Fail("اتاق پره.");
 
             RemovePlayerLocked(playerId);
-            room.Players.Add(new Player { Id = playerId, Name = cleanName });
+            room.Players.Add(NewPlayer(playerId, identity));
             room.LastActivityUtc = _now();
             _roomCodeByPlayerId[playerId] = cleanCode;
             return Ok(playerId, room);
@@ -191,8 +207,9 @@ public sealed class RoomService
         }
     }
 
-    // قاضی کارت برنده را انتخاب می‌کند؛ صاحب هر کارت معلوم است و برنده یک امتیاز می‌گیرد.
-    public RoomResultDto PickWinner(string playerId, string? ownerId)
+    // قاضی کارت برنده را با شمارهٔ جایگاه انتخاب می‌کند؛ کارت‌ها ناشناس‌اند و
+    // صاحب کارت فقط همین‌جا، در نتیجه، معلوم می‌شود. برنده یک امتیاز می‌گیرد.
+    public RoomResultDto PickWinner(string playerId, int slot)
     {
         lock (_gate)
         {
@@ -202,8 +219,10 @@ public sealed class RoomService
                 return RoomResultDto.Fail("الان وقت انتخاب برنده نیست.");
             if (playerId != room.JudgeId)
                 return RoomResultDto.Fail("فقط قاضی برنده رو انتخاب می‌کنه.");
-            if (ownerId is null || !room.Subs.TryGetValue(ownerId, out var card))
+            if (slot < 0 || slot >= room.SubOrder.Count
+                || !room.Subs.TryGetValue(room.SubOrder[slot], out var card))
                 return RoomResultDto.Fail("این کارت پیدا نشد، دوباره بزن.");
+            var ownerId = room.SubOrder[slot];
 
             room.WinnerOwner = ownerId;
             room.WinnerCard = card;
@@ -394,7 +413,7 @@ public sealed class RoomService
         if (act.Count > 0 && act.All(p => room.Subs.ContainsKey(p.Id)))
         {
             room.Phase = RoomPhases.Judging;
-            // صاحب هر کارت در قضاوت معلوم است؛ ترتیب فقط برای تنوع به‌هم می‌ریزد.
+            // ترتیب کارت‌ها به‌هم می‌ریزد تا جای فرستادن معلوم نباشد؛ صاحب‌ها فرستاده نمی‌شوند.
             room.SubOrder = Shuffled(room.Subs.Keys);
         }
     }
@@ -454,12 +473,17 @@ public sealed class RoomService
         }
     }
 
-    private static string? CleanName(string? name)
+    private static Player NewPlayer(string playerId, PlayerIdentity identity,
+        bool ready = false, bool host = false) => new()
     {
-        var clean = (name ?? "").Trim();
-        if (clean.Length == 0) return null;
-        return clean.Length > 20 ? clean[..20] : clean;
-    }
+        Id = playerId,
+        UserId = identity.UserId,
+        Name = identity.Name,
+        Username = identity.Username,
+        AvatarUrl = identity.AvatarUrl,
+        Ready = ready,
+        Host = host,
+    };
 
     private RoomResultDto Ok(string playerId, Room room) =>
         new(true, null, playerId, StateOf(room, playerId));
@@ -467,22 +491,23 @@ public sealed class RoomService
     private static RoomStateDto StateOf(Room room, string forPlayerId)
     {
         var me = room.Players.FirstOrDefault(p => p.Id == forPlayerId);
-        // تا مرحلهٔ قضاوت، فقط معلوم است چه کسی کارت فرستاده، نه کدام کارت.
-        var subs = room.Phase is RoomPhases.Judging or RoomPhases.Result or RoomPhases.Ended
-            ? new Dictionary<string, int>(room.Subs)
-            : room.Subs.Keys.ToDictionary(k => k, _ => -1);
+        // فقط معلوم است چه کسی کارت فرستاده؛ در قضاوت خود کارت‌ها بدون صاحب می‌روند.
+        var judging = room.Phase is RoomPhases.Judging or RoomPhases.Result or RoomPhases.Ended
+            ? room.SubOrder.Select((owner, slot) => new JudgingCardDto(slot, room.Subs[owner])).ToList()
+            : new List<JudgingCardDto>();
         return new RoomStateDto(
             room.Code,
             room.Phase,
             room.Players
-                .Select(p => new PlayerDto(p.Id, p.Name, p.Ready, p.Host, p.Connected, p.Score))
+                .Select(p => new PlayerDto(p.Id, p.UserId, p.Name, p.Username, p.AvatarUrl,
+                    p.Ready, p.Host, p.Connected, p.Score))
                 .ToList(),
             room.JudgeId,
             room.Round,
             room.Sentence,
             me is null ? Array.Empty<int>() : me.Hand.ToList(),
-            subs,
-            room.SubOrder.ToList(),
+            room.Subs.Keys.ToList(),
+            judging,
             room.WinnerOwner is not null && room.WinnerCard is not null
                 ? new WinnerDto(room.WinnerOwner, room.WinnerCard.Value)
                 : null,
