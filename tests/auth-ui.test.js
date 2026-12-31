@@ -274,7 +274,7 @@ test('ثبت جمله مقدار تکست‌باکس را می‌فرستد و �
   const ui = readFileSync(new URL('../src/js/ui.js', import.meta.url), 'utf8');
   const main = readFileSync(new URL('../src/js/main.js', import.meta.url), 'utf8');
   assert.match(ui, /handlers\.sendSentence\(ta \? ta\.value : undefined\)/);
-  assert.match(main, /sendSentence: \(text\) => act\('SubmitSentence', typeof text === 'string' \? text : draft\)/);
+  assert.match(main, /sendSentence: \(text\) => act\('SubmitSentence', typeof text === 'string' \? text : \(selectedSentence \|\| draft\)\)/);
   // پاسخ نیامدن سرور و خطای عملیات هر دو پیام دیده‌شدنی دارند، نه سکوت.
   assert.match(main, /ثبت نشد؛ اینترنتت رو چک کن و دوباره بزن/);
   assert.match(main, /Promise\.race/);
@@ -312,4 +312,28 @@ test('فیلد ۱۶ پیکسل است، شبکهٔ پروفایل در گوشی 
   assert.match(css, /\.pickGrid\{display:grid;grid-template-columns:repeat\(5,1fr\)/);
   assert.match(ui, /class="errbox" role="alert"/);
   assert.doesNotMatch(css, /input:focus\{[^}]*outline:none/);
+});
+
+test('دو حالت جمله: ساخت اتاق و انتخاب سه جملهٔ آماده', async () => {
+  const { renderCreateMode } = await import('../src/js/ui.js');
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  renderCreateMode(app, { mode: 'players', errMsg: '', onMode() {}, onSubmit() {}, onBack() {} });
+  assert.match(app.innerHTML, /جمله از کجا بیاد؟/);
+  assert.match(app.innerHTML, /modeOpt sel" data-mode="players"/);
+  assert.match(app.innerHTML, /جمله آماده/);
+  const players = [
+    { id: '1', name: 'قاضی', username: 'judge', avatarUrl: null, ready: true, host: true, connected: true, score: 0 },
+    { id: '2', name: 'مینا', username: 'mina', avatarUrl: null, ready: true, host: false, connected: true, score: 0 },
+  ];
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, refreshSentences() {}, selectSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  renderGame(app, {
+    S: { phase: 'writing', code: '7777', judgeId: '1', round: 1, sentence: '', sentenceMode: 'ready',
+      sentenceOptions: ['جملهٔ یک', 'جملهٔ دو', 'جملهٔ سه'], players, submitted: [], judgingCards: [], myHand: [] },
+    me: { id: '1' }, isHost: true, selected: null, judgePick: null, selectedSentence: 'جملهٔ دو',
+    errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.equal((app.innerHTML.match(/data-sentence=/g) || []).length, 3);
+  assert.match(app.innerHTML, /یه جمله انتخاب کن/);
+  assert.match(app.innerHTML, /جمله‌های دیگه ↻/);
+  assert.doesNotMatch(app.innerHTML, /<textarea/);
 });

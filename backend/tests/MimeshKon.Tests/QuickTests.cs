@@ -66,7 +66,7 @@ public class QuickTests
                     Assert.Empty(state.MyHand); // قاضی این راند کارت ندارد
             }
             if (state.Phase == RoomPhases.Writing && state.JudgeId == "me")
-                Assert.True(rooms.SubmitSentence("me", "جملهٔ خودم").Ok);
+                Assert.True(rooms.QuickStep("7777")); // جملهٔ آماده خودکار می‌آید
             else if (state.Phase == RoomPhases.Submit && state.JudgeId != "me"
                      && !state.Submitted.Contains("me"))
                 Assert.True(rooms.SubmitCard("me", state.MyHand[0]).Ok);
@@ -128,7 +128,7 @@ public class QuickTests
         Assert.Null(rooms.StateForPlayer("me"));
         Assert.False(rooms.IsQuickRoom("7777"));
 
-        Assert.True(QuickData.Sentences.Length >= 120);
+        Assert.Equal(300, QuickData.Sentences.Length);
         Assert.Equal(QuickData.Sentences.Length, QuickData.Sentences.Distinct().Count());
         Assert.All(QuickData.Sentences, sentence =>
         {
@@ -152,7 +152,7 @@ public class QuickTests
             var state = rooms.StateForPlayer("me")!;
             seqs.Add(state.Seq);
             if (state.Phase == RoomPhases.Writing && state.JudgeId == "me")
-                Assert.True(rooms.SubmitSentence("me", "جملهٔ خودم").Ok);
+                Assert.True(rooms.QuickStep("7777")); // جملهٔ آماده خودکار می‌آید
             else
                 rooms.QuickStep("7777");
         }

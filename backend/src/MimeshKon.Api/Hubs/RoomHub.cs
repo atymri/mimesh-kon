@@ -20,10 +20,10 @@ public sealed class RoomHub(RoomService rooms, QuickDirector quick,
         Context.User?.FindFirstValue(ClaimTypes.Name) ?? Context.User?.Identity?.Name ?? "",
         Context.User?.FindFirstValue("avatarUrl"));
 
-    public async Task<RoomResultDto> CreateRoom()
+    public async Task<RoomResultDto> CreateRoom(string? sentenceMode = null)
     {
         var oldCodes = rooms.CodesOfUser(Identity.UserId);
-        var result = rooms.CreateRoom(Context.ConnectionId, Identity);
+        var result = rooms.CreateRoom(Context.ConnectionId, Identity, sentenceMode);
         await BroadcastOldAsync(oldCodes, result.State?.Code);
         return result;
     }
@@ -71,6 +71,9 @@ public sealed class RoomHub(RoomService rooms, QuickDirector quick,
 
     public async Task<RoomResultDto> SubmitSentence(string text) =>
         await ActAsync(rooms.SubmitSentence(Context.ConnectionId, text));
+
+    public async Task<RoomResultDto> RefreshSentenceOptions() =>
+        await ActAsync(rooms.RefreshSentenceOptions(Context.ConnectionId));
 
     public async Task<RoomResultDto> SubmitCard(int card) =>
         await ActAsync(rooms.SubmitCard(Context.ConnectionId, card));

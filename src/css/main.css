@@ -220,3 +220,19 @@ label,.pw,.hint,.errbox{flex:none}
 .wrap,.hand{overflow-anchor:none}
 
 .player,.rank,.winner,.me .n{overflow-wrap:anywhere}
+
+/* دو حالت جمله، طبق موکاپ تأییدشده: انتخاب بزرگ، یک نشانهٔ انتخاب، متن حداقل. */
+.modeOpts{display:flex;flex-direction:column;gap:var(--s3);margin-top:var(--s6)}
+.modeOpt{position:relative;width:100%;text-align:right;background:var(--surface);color:var(--ink);border:2px solid var(--line);border-radius:var(--r);padding:var(--s5);cursor:pointer;transition:transform .18s var(--spring),border-color .2s}
+.modeOpt:active{transform:scale(.98)}
+.modeOpt .t{display:block;font-family:Lalezar,sans-serif;font-size:24px;line-height:1.4}
+.modeOpt .d{display:block;color:var(--muted);font-size:14px;font-weight:700;margin-top:var(--s1);line-height:1.8}
+.modeOpt.sel{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+.modeOpt .tick{display:none;position:absolute;top:14px;left:14px;width:26px;height:26px;border-radius:50%;background:var(--teal);color:#fff;font-size:15px;line-height:26px;text-align:center;font-weight:900}
+body.dark .modeOpt .tick{color:#10201c}
+.modeOpt.sel .tick{display:block}
+.modeOpt.sent .t{font-family:Vazirmatn,sans-serif;font-weight:700;font-size:17px;line-height:1.9}
+.modeOpt.sent.sel{padding-left:52px}
+.wrap.enter .modeOpt{animation:deal .45s var(--spring) both}
+.wrap.enter .modeOpt:nth-child(2){animation-delay:60ms}
+.wrap.enter .modeOpt:nth-child(3){animation-delay:120ms}

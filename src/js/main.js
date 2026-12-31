@@ -3,7 +3,7 @@
 import { backendUrl } from './config.js';
 import { RoomConnection } from './signalr.js';
 import {
-  renderHomeOut, renderHomeIn, renderSignup, renderLogin, renderJoin, renderScan,
+  renderHomeOut, renderHomeIn, renderSignup, renderLogin, renderCreateMode, renderJoin, renderScan,
   renderProfile, renderEditProfile, renderChangePassword,
   renderConnecting, renderWaking, connStatus, renderGame,
 } from './ui.js';
@@ -23,6 +23,8 @@ let errField = '';
 let busy = false;
 let selected = null;
 let judgePick = null;
+let selectedSentence = null;
+let createMode = 'players';
 let draft = '';
 let cancelled = false;
 let scanStream = null;
@@ -92,7 +94,7 @@ function home() {
     user: currentUser,
     errMsg,
     onQuick: () => enterRoom(() => conn.invoke('QuickPlay'), 'داریم بازیکن پیدا می‌کنیم…'),
-    onCreate: () => enterRoom(() => conn.invoke('CreateRoom'), 'داریم اتاق می‌سازیم…'),
+    onCreate: () => { errMsg = ''; createMode = 'players'; showCreateMode(); },
     onJoin: () => { errMsg = ''; showJoin(''); },
     onScan: () => { errMsg = ''; startScan(); },
     onProfile: () => { errMsg = ''; showProfile(); },
@@ -159,6 +161,17 @@ function showLogin() {
     },
   });
   enterSubmits();
+}
+
+function showCreateMode() {
+  renderCreateMode(app, {
+    mode: createMode,
+    errMsg,
+    onMode: (mode) => { createMode = mode; showCreateMode(); },
+    onSubmit: () => enterRoom(
+      () => conn.invoke('CreateRoom', createMode), 'داریم اتاق می‌سازیم…'),
+    onBack: () => { errMsg = ''; home(); },
+  });
 }
 
 function showJoin(code) {
@@ -348,9 +361,9 @@ async function actInner(target, ...args) {
       return;
     }
     errMsg = '';
-    if (target === 'SubmitSentence') draft = '';
+    if (target === 'SubmitSentence') { draft = ''; selectedSentence = null; }
     const accepted = result.state ? acceptState(result.state) : false;
-    if (accepted && S.phase !== phaseBefore) { selected = null; judgePick = null; }
+    if (accepted && S.phase !== phaseBefore) { selected = null; judgePick = null; selectedSentence = null; }
     // اگر پخش وضعیت تازه‌تر زودتر رسیده و رندر شده، پاسخ قدیمی‌تر دوباره رندر نمی‌شود.
     if (accepted) render();
   } catch (e) {
@@ -365,7 +378,7 @@ function acceptState(state) {
   if (!state) return false;
   if (S && state.code === S.code && state.seq && S.seq && state.seq <= S.seq) return false;
   if (!S || S.phase !== state.phase || S.round !== state.round) {
-    errMsg = ''; selected = null; judgePick = null;
+    errMsg = ''; selected = null; judgePick = null; selectedSentence = null;
     // راند تازه با تکست‌باکس خالی شروع می‌شود؛ جملهٔ راند قبل جا نمی‌ماند.
     if (!S || S.round !== state.round) draft = '';
   }
@@ -386,7 +399,7 @@ function screenKeyOf(state) {
 function fingerprintOf(state) {
   const players = state.players.map((p) => [p.id, p.name, p.username, p.avatarUrl,
     p.ready, p.host, p.connected, p.score]);
-  const base = [state.phase, state.round, state.judgeId, state.sentence, errMsg, isHost()];
+  const base = [state.phase, state.round, state.judgeId, state.sentence, state.sentenceMode, state.sentenceOptions, errMsg, isHost()];
   if (state.phase === 'submit' && me.id !== state.judgeId && !state.submitted.includes(me.id)) {
     return JSON.stringify([...base, state.myHand]);
   }
@@ -412,7 +425,7 @@ function render() {
   const appScroll = app.scrollTop;
   const handScroll = app.querySelector('.hand')?.scrollTop ?? 0;
   renderGame(app, {
-    S, me, isHost: isHost(), selected, judgePick, errMsg, draft,
+    S, me, isHost: isHost(), selected, judgePick, selectedSentence, errMsg, draft,
     animate: !sameScreen, newPlayerIds,
     // لینک کوتاه‌تر = QR خلوت‌تر و خواندن سریع‌تر؛ روی لوکال همان مبدأ تست می‌ماند.
     joinUrl: `${/localhost|127\.0\.0\.1/.test(location.hostname)
@@ -444,7 +457,19 @@ function render() {
           setTimeout(() => act('SubmitCard', card), 480);
         } else act('SubmitCard', card);
       },
-      sendSentence: (text) => act('SubmitSentence', typeof text === 'string' ? text : draft),
+      sendSentence: (text) => act('SubmitSentence', typeof text === 'string' ? text : (selectedSentence || draft)),
+      refreshSentences: () => { selectedSentence = null; act('RefreshSentenceOptions'); },
+      selectSentence: (text) => {
+        selectedSentence = text;
+        errMsg = '';
+        app.querySelectorAll('[data-sentence]').forEach((el) => {
+          const on = el.dataset.sentence === text;
+          el.classList.toggle('sel', on);
+          el.setAttribute('aria-pressed', String(on));
+        });
+        const btn = app.querySelector('#send-sentence');
+        if (btn) btn.disabled = false;
+      },
       pick: () => { if (judgePick != null) act('PickWinner', judgePick); },
       // انتخاب بدون رندر دوباره تا انیمیشن پخش کارت‌ها از اول اجرا نشود؛ فقط قاب فنری جابه‌جا می‌شود.
       selectCard: (card) => {
@@ -596,6 +621,7 @@ async function enterRoom(action, title) {
     errMsg = '';
     selected = null;
     judgePick = null;
+    selectedSentence = null;
     draft = '';
     // اگر پخش وضعیت تازه‌تر قبل از پاسخ رسیده باشد، همان می‌ماند.
     acceptState(result.state);
@@ -620,6 +646,7 @@ function leave() {
   me.id = null;
   selected = null;
   judgePick = null;
+  selectedSentence = null;
   draft = '';
   errMsg = '';
   lastScreenKey = ''; lastFingerprint = ''; lastPlayerIds = new Set();

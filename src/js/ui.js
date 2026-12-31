@@ -204,6 +204,30 @@ export function renderLogin(app, { state, errMsg, busy, onSubmit, onSignup }) {
   on(app, '#signup', onSignup);
 }
 
+// ساخت اتاق با انتخاب حالت جمله؛ پیش‌فرض جمله از بازیکناست.
+export function renderCreateMode(app, { mode, errMsg, onMode, onSubmit, onBack }) {
+  const opt = (value, title, desc) => `
+    <button class="modeOpt ${mode === value ? 'sel' : ''}" data-mode="${value}" aria-pressed="${mode === value}">
+      <span class="tick" aria-hidden="true">✓</span>
+      <span class="t">${title}</span><span class="d">${desc}</span>
+    </button>`;
+  app.innerHTML = `
+  <div class="small-logo">میمش <b>کن!</b></div>
+  <div class="mid">
+    <h1 class="centerTitle">جمله از کجا بیاد؟</h1>
+    ${errBox(errMsg)}
+    <div class="modeOpts">
+      ${opt('players', 'جمله از بازیکنا', 'قاضی هر راند خودش جمله می‌نویسه')}
+      ${opt('ready', 'جمله آماده', 'بازی جمله می‌ده، قاضی فقط انتخاب می‌کنه')}
+    </div>
+  </div>
+  <button class="btn primary" id="submit">ساخت اتاق</button>
+  <button class="link" id="back">برگرد</button>`;
+  app.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => onMode(b.dataset.mode); });
+  on(app, '#submit', onSubmit);
+  on(app, '#back', onBack);
+}
+
 export function renderJoin(app, { code, errMsg, onSubmit, onScan, onBack }) {
   app.innerHTML = `
   <h1 style="margin-top:var(--s5)">کد اتاق رو بزن</h1>
@@ -318,7 +342,7 @@ const playerRow = (p, me, statusHtml, hideHost = false, isNew = false) => `
     <span>${esc(p.name)}${p.id === me.id ? ' (تو)' : ''}${p.host && !hideHost ? ' <span class="role">میزبان</span>' : ''}
     <span class="u">@${esc(p.username)}</span></span>${statusHtml}</div>`;
 
-export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, draft, joinUrl, handlers,
+export function renderGame(app, { S, me, isHost, selected, judgePick, selectedSentence, errMsg, draft, joinUrl, handlers,
   animate = true, newPlayerIds = [] }) {
   // انیمیشن ورود فقط وقتی صفحه عوض شده؛ رندر دوبارهٔ همان صفحه ساکن است.
   app.classList?.toggle('enter', animate);
@@ -367,7 +391,18 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
       : `<button class="btn primary" id="ready" aria-pressed="${!!playerOf(S, me.id)?.ready}">${playerOf(S, me.id)?.ready ? 'آماده نیستم' : 'آماده‌ام'}</button>`}
     <button class="btn ghost" id="leave">ترک اتاق</button>`;
   } else if (S.phase === 'writing') {
-    body += iAmJudge ? `
+    body += iAmJudge && S.sentenceMode === 'ready' && !S.quick ? `
+    <div class="mid">
+      <h1 class="centerTitle">یه جمله انتخاب کن</h1>
+      <div class="modeOpts sentenceOpts">${(S.sentenceOptions || []).map((text) => `
+        <button class="modeOpt sent ${selectedSentence === text ? 'sel' : ''}" data-sentence="${esc(text)}" aria-pressed="${selectedSentence === text}">
+          <span class="tick" aria-hidden="true">✓</span><span class="t">${esc(text)}</span>
+        </button>`).join('')}
+      </div>
+    </div>
+    <button class="btn primary" id="send-sentence" ${selectedSentence ? '' : 'disabled'}>همینه</button>
+    <button class="link" id="refresh-sentences">جمله‌های دیگه ↻</button>`
+      : iAmJudge && !S.quick ? `
     <div class="mid">
       <h1>جمله‌ت رو بنویس 👑</h1>
       <textarea id="sentence" maxlength="140" aria-label="جملهٔ قاضی" placeholder="یه جملهٔ بامزه بنویس…">${esc(draft || '')}</textarea>
@@ -376,7 +411,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
       : `
     <div class="center mid">
       ${avatarHtml(judge?.avatarUrl, 'bigav')}
-      <h1 style="margin-top:var(--s5)">${esc(judge ? judge.name : 'قاضی')} داره جمله<br>می‌نویسه…</h1>
+      <h1 style="margin-top:var(--s5)">${esc(judge ? judge.name : 'قاضی')} داره جمله<br>${S.quick ? 'آماده می‌شه…' : S.sentenceMode === 'ready' ? 'انتخاب می‌کنه…' : 'می‌نویسه…'}</h1>
       ${judge ? `<p class="muted" style="margin-top:var(--s2)" dir="ltr">@${esc(judge.username)}</p>` : ''}
     </div>`;
   } else if (S.phase === 'submit') {
@@ -461,6 +496,10 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   // ثبت جمله مقدار را همان لحظه از خود تکست‌باکس می‌خواند، نه فقط از draft؛
   // اگر رویداد تایپ روی گوشی جا افتاده باشد دکمه باز هم جملهٔ دیده‌شده را می‌فرستد.
   on(app, '#send-sentence', () => handlers.sendSentence(ta ? ta.value : undefined));
+  on(app, '#refresh-sentences', handlers.refreshSentences);
+  app.querySelectorAll('[data-sentence]').forEach((el) => {
+    el.onclick = () => handlers.selectSentence(el.dataset.sentence);
+  });
   if (ta) {
     ta.oninput = () => handlers.draft(ta.value);
     ta.onchange = () => handlers.draft(ta.value);

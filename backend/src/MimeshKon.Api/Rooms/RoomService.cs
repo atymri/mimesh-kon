@@ -33,7 +33,7 @@ public sealed class RoomService
         _nextInt = nextInt ?? (max => RandomNumberGenerator.GetInt32(max));
     }
 
-    public RoomResultDto CreateRoom(string playerId, PlayerIdentity identity)
+    public RoomResultDto CreateRoom(string playerId, PlayerIdentity identity, string? sentenceMode = null)
     {
 
         lock (_gate)
@@ -53,7 +53,13 @@ public sealed class RoomService
             if (_roomsByCode.ContainsKey(code))
                 return RoomResultDto.Fail("اتاق ساخته نشد، دوباره بزن.");
 
-            var room = new Room { Code = code, LastActivityUtc = _now() };
+            var room = new Room
+            {
+                Code = code,
+                SentenceMode = sentenceMode == SentenceModes.Ready
+                    ? SentenceModes.Ready : SentenceModes.Players,
+                LastActivityUtc = _now(),
+            };
             room.Players.Add(NewPlayer(playerId, identity, ready: true, host: true));
             _roomsByCode[code] = room;
             _roomCodeByPlayerId[playerId] = code;
@@ -83,9 +89,9 @@ public sealed class RoomService
                 Phase = RoomPhases.Searching,
                 Quick = true,
                 // مجموع ۴ تا ۶ نفر؛ هر دست اندازهٔ اتاق فرق می‌کند.
+                SentenceMode = SentenceModes.Ready,
                 QuickTarget = 4 + _nextInt(3),
                 QuickPersonas = Shuffled(Enumerable.Range(0, QuickData.Personas.Length)),
-                QuickSentences = Shuffled(Enumerable.Range(0, QuickData.Sentences.Length)),
                 LastActivityUtc = _now(),
             };
             room.Players.Add(NewPlayer(playerId, identity, ready: true, host: true));
@@ -140,8 +146,8 @@ public sealed class RoomService
                     }
                     return false;
                 case RoomPhases.Writing:
-                    if (!IsBotLocked(room, room.JudgeId)) return false;
-                    room.Sentence = NextQuickSentenceLocked(room);
+                    // بازی سریع همیشه جملهٔ آماده می‌دهد، حتی وقتی خود کاربر قاضی است.
+                    room.Sentence = NextReadySentenceLocked(room);
                     room.Phase = RoomPhases.Submit;
                     return true;
                 case RoomPhases.Submit:
@@ -227,13 +233,42 @@ public sealed class RoomService
         _roomCodeByPlayerId[id] = room.Code;
     }
 
-    private string NextQuickSentenceLocked(Room room)
+    private int NextReadySentenceIndexLocked(Room room)
     {
-        if (room.QuickSentences.Count == 0)
-            room.QuickSentences = Shuffled(Enumerable.Range(0, QuickData.Sentences.Length));
-        var sentence = QuickData.Sentences[room.QuickSentences[^1]];
-        room.QuickSentences.RemoveAt(room.QuickSentences.Count - 1);
-        return sentence;
+        if (room.SentenceDeck.Count == 0)
+            room.SentenceDeck = Shuffled(Enumerable.Range(0, QuickData.Sentences.Length));
+        var index = room.SentenceDeck[^1];
+        room.SentenceDeck.RemoveAt(room.SentenceDeck.Count - 1);
+        return index;
+    }
+
+    private string NextReadySentenceLocked(Room room) =>
+        QuickData.Sentences[NextReadySentenceIndexLocked(room)];
+
+    private void DealSentenceOptionsLocked(Room room)
+    {
+        room.SentenceOptions.Clear();
+        if (room.SentenceMode != SentenceModes.Ready || room.Quick) return;
+        for (var i = 0; i < 3; i++)
+            room.SentenceOptions.Add(NextReadySentenceIndexLocked(room));
+    }
+
+    // قاضی در حالت آماده سه جملهٔ تازه می‌گیرد؛ جمله‌های ردشده در همین دست برنمی‌گردند.
+    public RoomResultDto RefreshSentenceOptions(string playerId)
+    {
+        lock (_gate)
+        {
+            if (!TryGetRoomLocked(playerId, out var room))
+                return RoomResultDto.Fail("اتاق پیدا نشد، برگرد خونه و دوباره وارد شو.");
+            if (room.SentenceMode != SentenceModes.Ready || room.Quick
+                || room.Phase != RoomPhases.Writing)
+                return RoomResultDto.Fail("الان وقت انتخاب جمله نیست.");
+            if (playerId != room.JudgeId)
+                return RoomResultDto.Fail("فقط قاضی جمله رو انتخاب می‌کنه.");
+            DealSentenceOptionsLocked(room);
+            room.LastActivityUtc = _now();
+            return Ok(playerId, room);
+        }
     }
 
     private static bool IsBotLocked(Room room, string? playerId) =>
@@ -252,6 +287,8 @@ public sealed class RoomService
         }
         room.Round = 0;
         room.EndMsg = "";
+        room.SentenceDeck.Clear();
+        room.SentenceOptions.Clear();
         NextRoundLocked(room, rotateJudge: false);
         room.LastActivityUtc = _now();
     }
@@ -392,8 +429,12 @@ public sealed class RoomService
                 return RoomResultDto.Fail("اول جمله‌ت رو بنویس.");
             if (clean.Length > GameData.MaxSentenceLength)
                 return RoomResultDto.Fail($"جمله‌ت خیلی طولانیه؛ حداکثر {GameData.MaxSentenceLength} حرف.");
+            if (room.SentenceMode == SentenceModes.Ready && !room.Quick
+                && !room.SentenceOptions.Any(i => QuickData.Sentences[i] == clean))
+                return RoomResultDto.Fail("یکی از سه جمله رو انتخاب کن.");
 
             room.Sentence = clean;
+            room.SentenceOptions.Clear();
             room.Phase = RoomPhases.Submit;
             room.LastActivityUtc = _now();
             return Ok(playerId, room);
@@ -518,6 +559,8 @@ public sealed class RoomService
             room.WinnerCard = null;
             room.ResultSinceUtc = null;
             room.EndMsg = "";
+            room.SentenceDeck.Clear();
+            room.SentenceOptions.Clear();
             room.Phase = RoomPhases.Lobby;
             room.LastActivityUtc = _now();
             return Ok(playerId, room);
@@ -661,6 +704,7 @@ public sealed class RoomService
                     {
                         // جمله‌ای نوشته نشده؛ دست‌ها برای قاضی تازه از نو داده می‌شوند.
                         DealHandsLocked(room);
+                        DealSentenceOptionsLocked(room);
                     }
                     else
                     {
@@ -713,6 +757,7 @@ public sealed class RoomService
         room.WinnerCard = null;
         room.ResultSinceUtc = null;
         room.Sentence = "";
+        DealSentenceOptionsLocked(room);
         room.Phase = RoomPhases.Writing;
     }
 
@@ -875,6 +920,10 @@ public sealed class RoomService
                 : null,
             room.EndMsg,
             room.Quick,
-            seq);
+            seq,
+            room.SentenceMode,
+            room.Phase == RoomPhases.Writing && forPlayerId == room.JudgeId
+                ? room.SentenceOptions.Select(i => QuickData.Sentences[i]).ToList()
+                : Array.Empty<string>());
     }
 }

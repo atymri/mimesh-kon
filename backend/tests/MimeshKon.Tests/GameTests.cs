@@ -322,3 +322,46 @@ public class GameTests
         Assert.DoesNotContain("سارا", notReady.Error);
     }
 }
+
+public class SentenceModeTests
+{
+    private static PlayerIdentity Id(string id, string name) => new(id + "-user", name, id, null);
+
+    [Fact]
+    public void ReadyMode_JudgeGetsThreeOptionsRefreshAndOnlyThoseSubmit()
+    {
+        var rooms = new RoomService(() => "1234", null, _ => 0);
+        var created = rooms.CreateRoom("host", Id("host", "میزبان"), SentenceModes.Ready);
+        Assert.Equal(SentenceModes.Ready, created.State!.SentenceMode);
+        rooms.JoinRoom("g1", "1234", Id("g1", "سارا"));
+        rooms.JoinRoom("g2", "1234", Id("g2", "رضا"));
+        rooms.ToggleReady("g1");
+        rooms.ToggleReady("g2");
+        Assert.True(rooms.StartGame("host").Ok);
+
+        var judge = rooms.StateForPlayer("host")!;
+        Assert.Equal(3, judge.SentenceOptions!.Count);
+        Assert.Equal(3, judge.SentenceOptions.Distinct().Count());
+        Assert.Empty(rooms.StateForPlayer("g1")!.SentenceOptions!);
+        Assert.False(rooms.SubmitSentence("host", "جملهٔ دلخواه").Ok);
+        Assert.False(rooms.RefreshSentenceOptions("g1").Ok);
+
+        var refreshed = rooms.RefreshSentenceOptions("host");
+        Assert.True(refreshed.Ok, refreshed.Error);
+        Assert.Equal(3, refreshed.State!.SentenceOptions!.Count);
+        Assert.Empty(refreshed.State.SentenceOptions.Intersect(judge.SentenceOptions));
+        var chosen = refreshed.State.SentenceOptions[0];
+        var submitted = rooms.SubmitSentence("host", chosen);
+        Assert.True(submitted.Ok, submitted.Error);
+        Assert.Equal(chosen, submitted.State!.Sentence);
+        Assert.Equal(RoomPhases.Submit, submitted.State.Phase);
+    }
+
+    [Fact]
+    public void PlayersMode_IsDefaultAndJudgeWrites()
+    {
+        var rooms = new RoomService(() => "1234", null, _ => 0);
+        var created = rooms.CreateRoom("host", Id("host", "میزبان"));
+        Assert.Equal(SentenceModes.Players, created.State!.SentenceMode);
+    }
+}

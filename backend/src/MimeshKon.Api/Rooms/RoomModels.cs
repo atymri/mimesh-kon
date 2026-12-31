@@ -43,11 +43,21 @@ public sealed class Room
     // لحظهٔ ورود به نتیجه تا هیچ تایمری نتیجهٔ قاضی را زود رد نکند.
     public DateTimeOffset? ResultSinceUtc { get; set; }
 
+    // حالت جمله: بازیکنا یعنی قاضی می‌نویسد؛ آماده یعنی از سه جملهٔ بازی انتخاب می‌کند.
+    public string SentenceMode { get; init; } = SentenceModes.Players;
+    public List<int> SentenceDeck { get; set; } = new();
+    public List<int> SentenceOptions { get; set; } = new();
+
     // «بازی سریع»: بقیهٔ بازیکن‌ها خودکارند و یکی‌یکی وارد می‌شوند.
     public bool Quick { get; init; }
     public int QuickTarget { get; set; }
     public List<int> QuickPersonas { get; set; } = new();
-    public List<int> QuickSentences { get; set; } = new();
+}
+
+public static class SentenceModes
+{
+    public const string Players = "players";
+    public const string Ready = "ready";
 }
 
 public static class RoomPhases
@@ -85,7 +95,9 @@ public sealed record RoomStateDto(
     WinnerDto? Winner,
     string EndMsg,
     bool Quick = false,
-    long Seq = 0);
+    long Seq = 0,
+    string SentenceMode = SentenceModes.Players,
+    IReadOnlyList<string>? SentenceOptions = null);
 
 // هویت بازیکن از حساب کاربری می‌آید، نه از متن ارسالی فرانت.
 public sealed record PlayerIdentity(string UserId, string Name, string Username, string? AvatarUrl);
