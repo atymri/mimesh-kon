@@ -154,8 +154,13 @@ public sealed class RoomService
                     var winner = room.Players.FirstOrDefault(p => p.Id == ownerId);
                     if (winner is not null) winner.Score++;
                     room.Phase = RoomPhases.Result;
+                    room.ResultSinceUtc = _now();
                     return true;
                 case RoomPhases.Result:
+                    // نتیجه دست‌کم چهار ثانیه می‌ماند؛ قدم زودرس مدیر آن را رد نمی‌کند.
+                    if (room.ResultSinceUtc is { } since
+                        && _now() - since < TimeSpan.FromSeconds(4))
+                        return false;
                     if (room.Round >= GameData.Rounds)
                     {
                         room.Phase = RoomPhases.Ended;
@@ -169,6 +174,20 @@ public sealed class RoomService
                 default:
                     return false;
             }
+        }
+    }
+
+    // عکس لحظه‌ای برای مدیر بازی سریع: اگر هنگام خواب مدیر چیزی عوض شد،
+    // قدم بعدی با تأخیر تازهٔ همان وضعیت سنجیده می‌شود، نه تأخیر وضعیت قبلی.
+    public string? QuickSnapshot(string code)
+    {
+        lock (_gate)
+        {
+            if (!_roomsByCode.TryGetValue(code, out var room) || !room.Quick)
+                return null;
+            return string.Join("|", room.Phase, room.Round, room.Players.Count,
+                room.Players.Count(p => p.Ready), room.Subs.Count,
+                room.Sentence, room.WinnerOwner ?? "");
         }
     }
 
@@ -389,6 +408,7 @@ public sealed class RoomService
             var winner = room.Players.FirstOrDefault(p => p.Id == ownerId);
             if (winner is not null) winner.Score++;
             room.Phase = RoomPhases.Result;
+            room.ResultSinceUtc = _now();
             room.LastActivityUtc = _now();
             return Ok(playerId, room);
         }
@@ -453,6 +473,7 @@ public sealed class RoomService
             room.SubOrder = new List<string>();
             room.WinnerOwner = null;
             room.WinnerCard = null;
+            room.ResultSinceUtc = null;
             room.EndMsg = "";
             room.Phase = RoomPhases.Lobby;
             room.LastActivityUtc = _now();
@@ -571,6 +592,7 @@ public sealed class RoomService
         room.SubOrder = new List<string>();
         room.WinnerOwner = null;
         room.WinnerCard = null;
+        room.ResultSinceUtc = null;
         room.Sentence = "";
         room.Phase = RoomPhases.Writing;
     }
@@ -659,6 +681,9 @@ public sealed class RoomService
 
     private static RoomStateDto StateOf(Room room, string forPlayerId)
     {
+        // هر نما شمارهٔ تازه می‌گیرد؛ ترتیب ساخت زیر قفل اتاق قطعی است و
+        // اگر پاسخ عملیات و پخش وضعیت نامرتب برسند، فرانت قدیمی‌تر را رد می‌کند.
+        var seq = ++room.StateSeq;
         var me = room.Players.FirstOrDefault(p => p.Id == forPlayerId);
         // قاضی صاحب کارت‌ها را نمی‌گیرد تا ناشناس انتخاب کند؛ بازیکن‌ها صاحب را می‌بینند.
         var judging = room.Phase is RoomPhases.Judging or RoomPhases.Result or RoomPhases.Ended
@@ -682,6 +707,7 @@ public sealed class RoomService
                 ? new WinnerDto(room.WinnerOwner, room.WinnerCard.Value)
                 : null,
             room.EndMsg,
-            room.Quick);
+            room.Quick,
+            seq);
     }
 }

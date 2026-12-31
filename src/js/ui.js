@@ -1,7 +1,7 @@
 // رندر هر ۱۷ صفحهٔ موکاپ نهایی تأییدشده؛ فقط نمایش و وصل کردن رویدادها به handlerهای main.
 // متن حداقل، شمارنده‌ای نیست، هیچ میمی روی دکمه نیست و گالری همهٔ کارت‌ها هم نیست.
 // عکس پروفایل از حساب کاربری می‌آید؛ بی‌عکس‌ها پیش‌فرض ساده دارند.
-import { cardImg, COLLAGE, ROUNDS, MINP } from './data.js';
+import { cardImg, cardSize, COLLAGE, ROUNDS, MINP } from './data.js';
 import { PROFILE_MEMES } from './auth.js';
 import { playerOf } from './game.js';
 import qrcode from './qr-gen.js';
@@ -33,8 +33,6 @@ export function avatarHtml(url, cls = '') {
   return src ? `<img class="${cls}" src="${esc(src)}" alt="">` : PH.replace('class="ph"', `class="ph ${cls}"`);
 }
 
-let lastHandKey = '';
-let lastJudgeKey = '';
 const confetti = () => {
   const colors = ['#FFD23F', '#2EC4B6', '#FF6B6B', '#B79CED'];
   return `<div class="confetti" aria-hidden="true">${Array.from({ length: 26 }, (_, i) =>
@@ -64,7 +62,7 @@ const pwField = (id, label, value = '', err = '') => `
 
 const collage = (small = false) => `
   <div class="art ${small ? 'small' : ''}" aria-hidden="true">
-    ${COLLAGE.map((c, i) => `<figure class="a${i + 1}"><img src="${cardImg(c)}" alt="" decoding="async"></figure>`).join('')}
+    ${COLLAGE.map((c, i) => `<figure class="a${i + 1}"><img src="${cardImg(c)}" ${cardSize(c)} alt="" decoding="async"></figure>`).join('')}
   </div>`;
 
 // QR لینک ورود به همین اتاق؛ اسکنش مستقیم وارد اتاق می‌شود.
@@ -312,12 +310,16 @@ export function renderWaking(app, onCancel) {
   renderConnecting(app, 'سرور خوابیده بود، داریم بیدارش می‌کنیم…', onCancel);
 }
 
-const playerRow = (p, me, statusHtml, hideHost = false) => `
-  <div class="player">${avatarHtml(p.avatarUrl)}
+const playerRow = (p, me, statusHtml, hideHost = false, isNew = false) => `
+  <div class="player${isNew ? ' newPlayer' : ''}">${avatarHtml(p.avatarUrl)}
     <span>${esc(p.name)}${p.id === me.id ? ' (تو)' : ''}${p.host && !hideHost ? ' <span class="role">میزبان</span>' : ''}
     <span class="u">@${esc(p.username)}</span></span>${statusHtml}</div>`;
 
-export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, draft, joinUrl, handlers }) {
+export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, draft, joinUrl, handlers,
+  animate = true, newPlayerIds = [] }) {
+  // انیمیشن ورود فقط وقتی صفحه عوض شده؛ رندر دوبارهٔ همان صفحه ساکن است.
+  app.classList?.toggle('enter', animate);
+  const fresh = new Set(newPlayerIds);
   const judge = S.players.find((p) => p.id === S.judgeId);
   const iAmJudge = me.id === S.judgeId;
   const prompt = `<div class="prompt"><p>${esc(S.sentence)}</p></div>`;
@@ -329,7 +331,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
     <div class="mid">
       <h1 class="centerTitle">داریم بازیکن پیدا می‌کنیم…</h1>
       <div class="searchList" style="margin-top:var(--s8)">${S.players.filter((p) => p.connected).map((p) =>
-        playerRow(p, me, p.id === me.id ? '<span class="st">تو</span>' : '<span class="st">اومد ✓</span>', true)).join('')}
+        playerRow(p, me, p.id === me.id ? '<span class="st">تو</span>' : '<span class="st">اومد ✓</span>', true, fresh.has(p.id))).join('')}
       </div>
       <p class="status waitPulse">یه لحظه صبر کن…</p>
     </div>
@@ -340,7 +342,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
     <div class="mid">
       <h1 class="centerTitle">همه اومدن!</h1>
       <div class="searchList" style="margin-top:var(--s8)">${ps.map((p) => playerRow(p, me,
-        `<span class="st ${p.ready ? '' : 'wait'}">${p.ready ? 'آماده ✓' : 'منتظریم…'}</span>`, true)).join('')}
+        `<span class="st ${p.ready ? '' : 'wait'}">${p.ready ? 'آماده ✓' : 'منتظریم…'}</span>`, true, fresh.has(p.id))).join('')}
       </div>
       <p class="status waitPulse">بازی داره شروع می‌شه…</p>
     </div>
@@ -352,7 +354,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
     <h1>اتاق آماده‌ست!</h1>
     <div class="qrbox">${qrSvg(joinUrl)}<div class="code">${fa(S.code)}</div></div>
     <div>${ps.map((p) => playerRow(p, me,
-      `<span class="st ${p.ready ? '' : 'wait'}">${p.ready ? 'آماده ✓' : 'منتظریم…'}</span>`)).join('')}
+      `<span class="st ${p.ready ? '' : 'wait'}">${p.ready ? 'آماده ✓' : 'منتظریم…'}</span>`, false, fresh.has(p.id))).join('')}
     </div>
     ${ps.length < MINP || notReady.length
       ? `<p class="status">${ps.length < MINP
@@ -379,13 +381,10 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   } else if (S.phase === 'submit') {
     const sent = S.submitted.includes(me.id);
     if (!iAmJudge && !sent) {
-      const handKey = `${S.code}:${S.round}:${(S.myHand || []).join(',')}`;
-      const deal = handKey !== lastHandKey;
-      lastHandKey = handKey;
       body += `${prompt}
       <p class="handNote">دستت ثابته؛ کارتی که می‌فرستی از دستت حذف می‌شه</p>
-      <div class="hand ${deal ? 'deal' : ''}">${(S.myHand || []).map((c, i) =>
-        `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" alt="" loading="lazy" decoding="async"></button>`).join('')}
+      <div class="hand ${animate ? 'deal' : ''}">${(S.myHand || []).map((c, i) =>
+        `<button class="meme ${selected === c ? 'sel' : ''}" data-card="${c}" style="--i:${i};--r:${i % 2 ? -3 : 3}deg" aria-label="کارت میم"><img src="${cardImg(c)}" ${cardSize(c)} alt="" loading="lazy" decoding="async"></button>`).join('')}
       </div>
       <button class="btn primary" id="send" style="margin-top:14px" ${selected == null ? 'disabled' : ''}>فرستادن این کارت</button>`;
     } else {
@@ -400,12 +399,9 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   } else if (S.phase === 'judging') {
     // کارت‌های فرستاده‌شده همه یک اندازهٔ استانداردند. قاضی ناشناس انتخاب می‌کند و
     // سرور صاحب کارت را به او نمی‌فرستد؛ بازیکن‌ها نام و عکس فرستنده را می‌بینند.
-    const judgeKey = `${S.code}:${S.round}:${S.judgingCards.map((c) => c.card).join(',')}`;
-    const dealJudge = judgeKey !== lastJudgeKey;
-    lastJudgeKey = judgeKey;
     body += `<div class="mid">
       <div class="prompt bigPrompt"><p>${esc(S.sentence)}</p></div>
-      <div class="judgeGrid ${dealJudge ? 'deal' : ''}">${S.judgingCards.map((c, i) => {
+      <div class="judgeGrid ${animate ? 'deal' : ''}">${S.judgingCards.map((c, i) => {
         const owner = c.owner ? playerOf(S, c.owner) : null;
         const img = `<img src="${cardImg(c.card)}" alt="" loading="lazy" decoding="async">`;
         const who = !iAmJudge && owner
@@ -422,11 +418,11 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, errMsg, dr
   } else if (S.phase === 'result') {
     // نتیجه خود میم واقعی است: جملهٔ قاضی با لاله‌زار روی صفحهٔ سفید بالای تصویر برنده.
     const w = playerOf(S, S.winner.owner);
-    body += `${confetti()}
+    body += `${animate ? confetti() : ''}
     <div class="mid">
       <div class="memeSheet">
         <p>${esc(S.sentence)}</p>
-        <img src="${cardImg(S.winner.card)}" alt="" decoding="async">
+        <img src="${cardImg(S.winner.card)}" ${cardSize(S.winner.card)} alt="" decoding="async">
       </div>
       <div class="winner">${avatarHtml(w?.avatarUrl)}${esc(w ? w.name : '')} برد!</div>
       <p class="muted center" style="margin-top:var(--s3)">${S.round >= ROUNDS ? 'نتیجهٔ نهایی…' : 'راند بعد…'}</p>

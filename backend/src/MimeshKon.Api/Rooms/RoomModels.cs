@@ -34,6 +34,10 @@ public sealed class Room
     public string? WinnerOwner { get; set; }
     public int? WinnerCard { get; set; }
     public string EndMsg { get; set; } = "";
+    // شمارهٔ ترتیبی هر نمای وضعیت؛ فرانت پیام دیررسیدهٔ قدیمی را دور می‌اندازد.
+    public long StateSeq { get; set; }
+    // لحظهٔ ورود به نتیجه تا هیچ تایمری نتیجهٔ قاضی را زود رد نکند.
+    public DateTimeOffset? ResultSinceUtc { get; set; }
 
     // «بازی سریع»: بقیهٔ بازیکن‌ها خودکارند و یکی‌یکی وارد می‌شوند.
     public bool Quick { get; init; }
@@ -76,7 +80,8 @@ public sealed record RoomStateDto(
     IReadOnlyList<JudgingCardDto> JudgingCards,
     WinnerDto? Winner,
     string EndMsg,
-    bool Quick = false);
+    bool Quick = false,
+    long Seq = 0);
 
 // هویت بازیکن از حساب کاربری می‌آید، نه از متن ارسالی فرانت.
 public sealed record PlayerIdentity(string UserId, string Name, string Username, string? AvatarUrl);

@@ -45,7 +45,8 @@ public class QuickTests
     [Fact]
     public void QuickPlay_FullGameRunsItselfAndPlayAgainRestarts()
     {
-        var rooms = new RoomService(() => "7777", null, max => max - 1);
+        var now = DateTimeOffset.UtcNow;
+        var rooms = new RoomService(() => "7777", () => now, max => max - 1);
         rooms.QuickPlay("me", Me());
         var sentences = new HashSet<string>();
         var guard = 0;
@@ -60,7 +61,10 @@ public class QuickTests
             else if (state.Phase == RoomPhases.Judging && state.JudgeId == "me")
                 Assert.True(rooms.PickWinner("me", 0).Ok);
             else if (state.Phase == RoomPhases.Result)
+            {
+                now += TimeSpan.FromSeconds(5);
                 rooms.QuickStep("7777");
+            }
             else
             {
                 if (state.Phase == RoomPhases.Submit && !string.IsNullOrEmpty(state.Sentence))
@@ -99,5 +103,39 @@ public class QuickTests
         Assert.True(QuickData.Sentences.Length >= 50);
         Assert.Equal(QuickData.Sentences.Length, QuickData.Sentences.Distinct().Count());
         Assert.True(QuickData.Personas.Length >= 25);
+    }
+[Fact]
+    public void QuickPlay_ResultIsNotSkippedAndStatesAreSequenced()
+    {
+        var now = DateTimeOffset.UtcNow;
+        // nextInt همیشه اولین گزینه است؛ قاضی خود کاربر می‌شود تا انتخاب سریع او را بسنجیم.
+        var rooms = new RoomService(() => "7777", () => now, _ => 0);
+        var seqs = new List<long> { rooms.QuickPlay("me", Me()).State!.Seq };
+        var guard = 0;
+        while (rooms.StateForPlayer("me")!.Phase != RoomPhases.Judging && guard++ < 200)
+        {
+            var state = rooms.StateForPlayer("me")!;
+            seqs.Add(state.Seq);
+            if (state.Phase == RoomPhases.Writing && state.JudgeId == "me")
+                Assert.True(rooms.SubmitSentence("me", "جملهٔ خودم").Ok);
+            else
+                rooms.QuickStep("7777");
+        }
+        Assert.Equal(RoomPhases.Judging, rooms.StateForPlayer("me")!.Phase);
+        var snapshotBeforePick = rooms.QuickSnapshot("7777");
+        Assert.True(rooms.PickWinner("me", 0).Ok);
+        // مدیر خوابیده با عکس قدیمی بیدار می‌شود؛ عکس عوض شده، پس قدمش اجرا نمی‌شود.
+        Assert.NotEqual(snapshotBeforePick, rooms.QuickSnapshot("7777"));
+        Assert.Equal(RoomPhases.Result, rooms.StateForPlayer("me")!.Phase);
+        // حتی قدم مستقیم هم نتیجه را قبل از چهار ثانیه رد نمی‌کند.
+        Assert.False(rooms.QuickStep("7777"));
+        Assert.Equal(RoomPhases.Result, rooms.StateForPlayer("me")!.Phase);
+        now += TimeSpan.FromSeconds(4.1);
+        Assert.True(rooms.QuickStep("7777"));
+        Assert.NotEqual(RoomPhases.Result, rooms.StateForPlayer("me")!.Phase);
+        // شمارهٔ وضعیت‌ها همیشه جلو می‌رود تا پیام قدیمی شناخته شود.
+        seqs.Add(rooms.StateForPlayer("me")!.Seq);
+        Assert.Equal(seqs.OrderBy(x => x), seqs);
+        Assert.Equal(seqs.Count, seqs.Distinct().Count());
     }
 }

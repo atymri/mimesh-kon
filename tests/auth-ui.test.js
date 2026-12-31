@@ -154,3 +154,47 @@ test('بازی سریع: جستجو و لابی بدون QR و کد و دکمه�
   assert.match(app.innerHTML, /همه اومدن/);
   assert.doesNotMatch(app.innerHTML, /qrbox|شروع بازی|بات/);
 });
+
+test('انیمیشن فقط هنگام ورود به صفحه است و رندر دوباره کنفتی ندارد', () => {
+  const players = [
+    { id: '1', name: 'سارا', username: 'sara', avatarUrl: null, ready: true, host: true, connected: true, score: 1 },
+    { id: '2', name: 'مینا', username: 'mina', avatarUrl: null, ready: true, host: false, connected: true, score: 0 },
+  ];
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  const classes = new Set();
+  const app = {
+    innerHTML: '', querySelector: () => null, querySelectorAll: () => [],
+    classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
+  };
+  const S = {
+    phase: 'result', code: '7777', quick: true, judgeId: '2', round: 1, sentence: 'وقتی…',
+    players, submitted: ['1'], judgingCards: [], myHand: [], winner: { owner: '1', card: 3 },
+  };
+  renderGame(app, { S, me: { id: '1' }, isHost: true, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers, animate: true });
+  assert.ok(classes.has('enter'));
+  assert.match(app.innerHTML, /confetti/);
+  renderGame(app, { S, me: { id: '1' }, isHost: true, selected: null, judgePick: null, errMsg: '', draft: '', joinUrl: '', handlers, animate: false });
+  assert.ok(!classes.has('enter'));
+  assert.doesNotMatch(app.innerHTML, /confetti/);
+  const css = readFileSync(new URL('../src/css/main.css', import.meta.url), 'utf8');
+  assert.match(css, /\.wrap\.enter \.prompt p\{animation:/);
+  assert.match(css, /\.wrap\.enter \.memeSheet\{animation:/);
+  assert.match(css, /\.player\.newPlayer\{animation:/);
+  assert.doesNotMatch(css, /\.searchList \.player\{animation:/);
+});
+
+test('وضعیت نامرتب و رقابت تایمر نتیجه در فرانت مهار شده‌اند', () => {
+  const main = readFileSync(new URL('../src/js/main.js', import.meta.url), 'utf8');
+  assert.match(main, /state\.seq <= S\.seq/);
+  assert.match(main, /if \(!S\.quick && \(me\.id === S\.judgeId \|\| isHost\(\)\)\)/);
+  assert.match(main, /target === 'Advance' && S && S\.phase !== 'result'/);
+  // انتخاب کارت با فرستادن بقیه از نو ساخته نمی‌شود و اسکرول دست حفظ می‌شود.
+  assert.match(main, /state\.phase === 'submit' && me\.id !== state\.judgeId/);
+  assert.match(main, /hand\.scrollTop = handScroll/);
+});
+
+test('ابعاد کارت‌ها رزرو می‌شود تا دست هنگام لود عکس نپرد', async () => {
+  const { CARDS, cardSize } = await import('../src/js/data.js');
+  assert.ok(CARDS.every((c) => c.w > 0 && c.h > 0));
+  assert.match(cardSize(0), /width="\d+" height="\d+"/);
+});

@@ -136,7 +136,7 @@ textarea{height:176px;border-radius:var(--r);padding:var(--s4);font-size:18px;li
 textarea:focus{border-color:var(--teal)}
 .memeSheet{background:#fff;color:#1d1a16;overflow:hidden;box-shadow:0 12px 28px rgba(0,0,0,.16)}
 .memeSheet p{font-family:Lalezar,sans-serif;font-size:32px;line-height:1.4;text-align:center;padding:var(--s6) var(--s5);margin:0;overflow-wrap:anywhere}
-.memeSheet img{width:100%;height:auto;display:block}
+.memeSheet img{width:100%;height:auto;max-height:54dvh;object-fit:contain;background:#fff;display:block}
 .winner{display:flex;align-items:center;justify-content:center;gap:var(--s3);margin-top:var(--s6);font-weight:900;font-size:20px}
 .winner img,.winner .ph{width:56px;height:56px;border-radius:50%;object-fit:cover;border:3px solid var(--surface);background:var(--surface)}
 .rank{padding:var(--s3) 0;font-size:16px}
@@ -173,14 +173,15 @@ label,.pw,.hint,.errbox{flex:none}
 .judgeGrid .sentCard{min-width:0}
 .judgeGrid .who{padding:var(--s2) 2px 0}
 .judgeGrid .who img,.judgeGrid .who .ph{width:32px;height:32px;border-radius:50%;object-fit:cover;background:var(--surface);flex:none}
-.handNote{text-align:center;color:var(--muted);font-size:13px;font-weight:700;margin:var(--s2) 0 0;animation:fade-in .5s .15s both}
-.prompt p{animation:sent-in .55s var(--spring) both}
+.handNote{text-align:center;color:var(--muted);font-size:13px;font-weight:700;margin:var(--s2) 0 0}
+.wrap.enter .handNote{animation:fade-in .5s .15s both}
+.wrap.enter .prompt p{animation:sent-in .55s var(--spring) both}
 @keyframes sent-in{from{opacity:0;transform:translateY(-16px) scale(.94)}to{opacity:1;transform:none}}
 @keyframes fade-in{from{opacity:0}to{opacity:1}}
 @keyframes deal{from{opacity:0;transform:translateY(46px) rotate(var(--r,3deg)) scale(.92)}to{opacity:1;transform:none}}
 .hand.deal .meme{animation:deal .55s var(--spring) both;animation-delay:calc(var(--i)*55ms)}
 .judgeGrid.deal .meme.uniform,.judgeGrid.deal .sentCard{animation:deal .55s var(--spring) both;animation-delay:calc(var(--i)*110ms)}
-.judgeGrid .who{animation:who-in .45s var(--spring) both;animation-delay:calc(300ms + var(--i)*110ms)}
+.wrap.enter .judgeGrid .who{animation:who-in .45s var(--spring) both;animation-delay:calc(300ms + var(--i)*110ms)}
 @keyframes who-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 .hand .meme,.judgeGrid .meme{transition:transform .3s var(--spring),border-color .2s,box-shadow .3s,opacity .3s}
 .hand .meme:active,.judgeGrid button.meme:active{transform:scale(.97)}
@@ -194,9 +195,9 @@ label,.pw,.hint,.errbox{flex:none}
 .toggle{transition:transform .25s var(--spring)}
 .waitPulse{animation:wait-pulse 1.6s ease-in-out infinite}
 @keyframes wait-pulse{0%,100%{opacity:.55}50%{opacity:1}}
-.memeSheet{animation:meme-pop .7s var(--spring) both}
+.wrap.enter .memeSheet{animation:meme-pop .7s var(--spring) both}
 @keyframes meme-pop{0%{opacity:0;transform:scale(.8) rotate(-3deg) translateY(30px)}60%{opacity:1;transform:scale(1.03) rotate(.6deg)}100%{opacity:1;transform:none}}
-.winner{animation:winner-in .6s .35s var(--spring) both}
+.wrap.enter .winner{animation:winner-in .6s .35s var(--spring) both}
 @keyframes winner-in{from{opacity:0;transform:translateY(22px) scale(.9)}to{opacity:1;transform:none}}
 .winner img,.winner .ph{animation:avatar-bob 2.2s .9s ease-in-out infinite}
 @keyframes avatar-bob{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-4px) rotate(-3deg)}}
@@ -213,5 +214,8 @@ label,.pw,.hint,.errbox{flex:none}
 .joinRow{display:flex;gap:0;background:var(--surface);border-radius:var(--r);margin-bottom:var(--s3);overflow:hidden;flex:none}
 .joinRow .btn{flex:1;margin:0;border-radius:0;background:transparent;gap:var(--s2)}
 .joinRow .btn + .btn{border-right:1px solid var(--line)}
-.searchList .player{animation:who-in .5s var(--spring) both}
+.player.newPlayer{animation:who-in .5s var(--spring) both}
 .centerTitle{width:100%;text-align:center}
+
+/* لنگر اسکرول مرورگر هنگام لود عکس‌ها جای دست را جابه‌جا نمی‌کند. */
+.wrap,.hand{overflow-anchor:none}

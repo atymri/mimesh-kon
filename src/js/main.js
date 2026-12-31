@@ -28,6 +28,9 @@ let cancelled = false;
 let scanStream = null;
 let resultTimer = null;
 let resultKey = '';
+let lastScreenKey = '';
+let lastFingerprint = '';
+let lastPlayerIds = new Set();
 let pendingRoom = null; // کد اتاق از لینک QR، قبل از ورود نگه داشته می‌شود
 
 const signupState = {
@@ -306,25 +309,78 @@ function isHost() {
 
 async function act(target, ...args) {
   if (!conn) return;
+  const phaseBefore = S?.phase;
   try {
     const result = await conn.invoke(target, ...args);
     if (!result.ok) {
+      // اگر بازی سریع یا میزبان قبلاً از نتیجه جلو رفته، خطای «نمی‌شه رفت دور بعد»
+      // نباید روی صفحهٔ بعد ظاهر شود؛ این خطا مال وضعیت قبلی است.
+      if (target === 'Advance' && S && S.phase !== 'result') { errMsg = ''; return; }
       errMsg = result.error || 'نشد، دوباره بزن.';
-    } else {
-      errMsg = '';
-      selected = null;
-      judgePick = null;
-      if (target === 'SubmitSentence') draft = '';
-      if (result.state) S = result.state;
+      render();
+      return;
     }
-    render();
+    errMsg = '';
+    if (target === 'SubmitSentence') draft = '';
+    const accepted = result.state ? acceptState(result.state) : false;
+    if (accepted && S.phase !== phaseBefore) { selected = null; judgePick = null; }
+    // اگر پخش وضعیت تازه‌تر زودتر رسیده و رندر شده، پاسخ قدیمی‌تر دوباره رندر نمی‌شود.
+    if (accepted) render();
   } catch (e) { /* قطع اتصال را onClose مدیریت می‌کند */ }
+}
+
+// وضعیت‌ها شمارهٔ ترتیبی سرور دارند؛ پیام دیررسیدهٔ قدیمی‌تر وضعیت تازه را بازنویسی نمی‌کند.
+function acceptState(state) {
+  if (!state) return false;
+  if (S && state.code === S.code && state.seq && S.seq && state.seq <= S.seq) return false;
+  if (!S || S.phase !== state.phase || S.round !== state.round) {
+    errMsg = ''; selected = null; judgePick = null;
+  }
+  S = state;
+  return true;
+}
+
+function screenKeyOf(state) {
+  const iAmJudge = me.id === state.judgeId;
+  const sent = state.submitted.includes(me.id);
+  const sub = state.phase === 'submit' ? (iAmJudge || sent ? 'wait' : 'choose')
+    : state.phase === 'writing' ? (iAmJudge ? 'judge' : 'wait') : '';
+  return [state.code, state.phase, state.round, sub].join(':');
+}
+
+// اثر انگشتِ همان چیزی که روی این صفحه دیده می‌شود؛ تغییری که دیده نمی‌شود
+// (مثل فرستادن کارت بقیه وقتی داری انتخاب می‌کنی) صفحه را از نو نمی‌سازد.
+function fingerprintOf(state) {
+  const players = state.players.map((p) => [p.id, p.name, p.username, p.avatarUrl,
+    p.ready, p.host, p.connected, p.score]);
+  const base = [state.phase, state.round, state.judgeId, state.sentence, errMsg, isHost()];
+  if (state.phase === 'submit' && me.id !== state.judgeId && !state.submitted.includes(me.id)) {
+    return JSON.stringify([...base, state.myHand]);
+  }
+  if (state.phase === 'writing' && me.id === state.judgeId) {
+    return JSON.stringify([...base]);
+  }
+  return JSON.stringify([...base, players, [...state.submitted].sort(),
+    state.myHand, state.judgingCards, state.winner, state.endMsg, state.quick]);
 }
 
 function render() {
   if (!S) { home(); return; }
+  const key = screenKeyOf(S);
+  const fingerprint = fingerprintOf(S);
+  const sameScreen = key === lastScreenKey;
+  if (sameScreen && fingerprint === lastFingerprint && app.childElementCount) {
+    maybeAutoAdvance();
+    return;
+  }
+  const playerIds = new Set(S.players.map((p) => p.id));
+  const newPlayerIds = sameScreen && (S.phase === 'searching' || S.phase === 'lobby')
+    ? [...playerIds].filter((id) => !lastPlayerIds.has(id)) : [];
+  const appScroll = app.scrollTop;
+  const handScroll = app.querySelector('.hand')?.scrollTop ?? 0;
   renderGame(app, {
     S, me, isHost: isHost(), selected, judgePick, errMsg, draft,
+    animate: !sameScreen, newPlayerIds,
     // لینک کوتاه‌تر = QR خلوت‌تر و خواندن سریع‌تر؛ روی لوکال همان مبدأ تست می‌ماند.
     joinUrl: `${/localhost|127\.0\.0\.1/.test(location.hostname)
       ? location.origin + location.pathname : 'https://mimesh-kon.runasp.net/'}?room=${S.code}`,
@@ -369,6 +425,14 @@ function render() {
       },
     },
   });
+  if (sameScreen) {
+    app.scrollTop = appScroll;
+    const hand = app.querySelector('.hand');
+    if (hand) hand.scrollTop = handScroll;
+  }
+  lastScreenKey = key;
+  lastFingerprint = fingerprint;
+  lastPlayerIds = playerIds;
   maybeAutoAdvance();
 }
 
@@ -379,23 +443,23 @@ function maybeAutoAdvance() {
   if (key === resultKey) return;
   resultKey = key;
   clearTimeout(resultTimer);
-  if (me.id === S.judgeId || isHost()) {
-    resultTimer = setTimeout(() => act('Advance'), 3500);
+  // در بازی سریع مدیر سرور جلو می‌برد؛ تایمر فرانت با آن رقابت نمی‌کند.
+  if (!S.quick && (me.id === S.judgeId || isHost())) {
+    resultTimer = setTimeout(() => act('Advance'), 4600);
   }
 }
 
 async function enterRoom(action, title) {
   if (!isLoggedIn()) { errMsg = ''; showLogin(); return; }
   cancelled = false;
+  S = null;
+  lastScreenKey = ''; lastFingerprint = ''; lastPlayerIds = new Set();
+  clearTimeout(resultTimer); resultKey = '';
   renderConnecting(app, title, () => { cancelled = true; cleanup(); S = null; home(); });
   conn = new RoomConnection(backendUrl(), {
     accessToken: () => freshToken(),
     onRoomUpdated: (state) => {
-      if (!S || S.phase !== state.phase || S.round !== state.round) {
-        errMsg = ''; selected = null; judgePick = null;
-      }
-      S = state;
-      render();
+      if (acceptState(state)) render();
     },
     onClose: () => {
       if (cancelled) return;
@@ -424,11 +488,12 @@ async function enterRoom(action, title) {
       cleanup(); home(); return;
     }
     me.id = result.youId;
-    S = result.state;
     errMsg = '';
     selected = null;
     judgePick = null;
     draft = '';
+    // اگر پخش وضعیت تازه‌تر قبل از پاسخ رسیده باشد، همان می‌ماند.
+    acceptState(result.state);
     render();
   } catch (e) {
     if (cancelled) return;
@@ -450,6 +515,8 @@ function leave() {
   judgePick = null;
   draft = '';
   errMsg = '';
+  lastScreenKey = ''; lastFingerprint = ''; lastPlayerIds = new Set();
+  clearTimeout(resultTimer); resultKey = '';
   cleanup();
   home();
 }
