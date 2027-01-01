@@ -402,7 +402,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, selectedSe
     </div>
     <button class="btn primary" id="send-sentence" ${selectedSentence ? '' : 'disabled'}>همینه</button>
     <button class="link" id="refresh-sentences">جمله‌های دیگه ↻</button>`
-      : iAmJudge && !S.quick ? `
+      : iAmJudge ? `
     <div class="mid">
       <h1>جمله‌ت رو بنویس 👑</h1>
       <textarea id="sentence" maxlength="140" aria-label="جملهٔ قاضی" placeholder="یه جملهٔ بامزه بنویس…">${esc(draft || '')}</textarea>
@@ -411,7 +411,7 @@ export function renderGame(app, { S, me, isHost, selected, judgePick, selectedSe
       : `
     <div class="center mid">
       ${avatarHtml(judge?.avatarUrl, 'bigav')}
-      <h1 style="margin-top:var(--s5)">${esc(judge ? judge.name : 'قاضی')} داره جمله<br>${S.quick ? 'آماده می‌شه…' : S.sentenceMode === 'ready' ? 'انتخاب می‌کنه…' : 'می‌نویسه…'}</h1>
+      <h1 style="margin-top:var(--s5)">${esc(judge ? judge.name : 'قاضی')} داره جمله<br>${!S.quick && S.sentenceMode === 'ready' ? 'انتخاب می‌کنه…' : 'می‌نویسه…'}</h1>
       ${judge ? `<p class="muted" style="margin-top:var(--s2)" dir="ltr">@${esc(judge.username)}</p>` : ''}
     </div>`;
   } else if (S.phase === 'submit') {

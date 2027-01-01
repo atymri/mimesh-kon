@@ -337,3 +337,32 @@ test('دو حالت جمله: ساخت اتاق و انتخاب سه جملهٔ 
   assert.match(app.innerHTML, /جمله‌های دیگه ↻/);
   assert.doesNotMatch(app.innerHTML, /<textarea/);
 });
+
+test('بازی سریع: قاضی انسانی جمله می‌نویسد و متن انتظار طبیعی است', () => {
+  const players = [
+    { id: '1', name: 'امیرمهدی', username: 'atymri', avatarUrl: null, ready: true, host: true, connected: true, score: 0 },
+    { id: '2', name: 'سارا', username: 'Sara.K_92', avatarUrl: null, ready: true, host: false, connected: true, score: 0 },
+  ];
+  const handlers = { leave() {}, intent() {}, start() {}, again() {}, send() {}, sendSentence() {}, refreshSentences() {}, selectSentence() {}, pick() {}, selectCard() {}, selectSlot() {}, draft() {} };
+  const app = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const base = { phase: 'writing', code: '7777', quick: true, round: 1, sentence: '',
+    sentenceMode: 'players', sentenceOptions: [], players, submitted: [], judgingCards: [], myHand: [] };
+
+  renderGame(app, {
+    S: { ...base, judgeId: '1' }, me: { id: '1' }, isHost: true,
+    selected: null, judgePick: null, selectedSentence: null,
+    errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.match(app.innerHTML, /جمله‌ت رو بنویس/);
+  assert.match(app.innerHTML, /<textarea id="sentence"/);
+  assert.match(app.innerHTML, /ثبت جمله/);
+  assert.doesNotMatch(app.innerHTML, /داره جمله/);
+
+  renderGame(app, {
+    S: { ...base, judgeId: '2' }, me: { id: '1' }, isHost: true,
+    selected: null, judgePick: null, selectedSentence: null,
+    errMsg: '', draft: '', joinUrl: '', handlers,
+  });
+  assert.match(app.innerHTML, /سارا داره جمله<br>می‌نویسه…/);
+  assert.doesNotMatch(app.innerHTML, /آماده می‌شه/);
+});

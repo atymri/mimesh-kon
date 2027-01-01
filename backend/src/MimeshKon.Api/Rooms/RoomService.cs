@@ -89,7 +89,9 @@ public sealed class RoomService
                 Phase = RoomPhases.Searching,
                 Quick = true,
                 // مجموع ۴ تا ۶ نفر؛ هر دست اندازهٔ اتاق فرق می‌کند.
-                SentenceMode = SentenceModes.Ready,
+                // از دید کاربر قاضی جمله را خودش می‌نویسد؛ جملهٔ آماده فقط برای
+                // بازیکن‌های خودکار است تا مثل آدم واقعی جمله بیاورند.
+                SentenceMode = SentenceModes.Players,
                 QuickTarget = 4 + _nextInt(3),
                 QuickPersonas = Shuffled(Enumerable.Range(0, QuickData.Personas.Length)),
                 LastActivityUtc = _now(),
@@ -146,7 +148,9 @@ public sealed class RoomService
                     }
                     return false;
                 case RoomPhases.Writing:
-                    // بازی سریع همیشه جملهٔ آماده می‌دهد، حتی وقتی خود کاربر قاضی است.
+                    // وقتی خود کاربر قاضی است، بازی منتظر جملهٔ خودش می‌ماند؛
+                    // فقط بازیکن خودکار از جمله‌های آماده یکی می‌آورد.
+                    if (!IsBotLocked(room, room.JudgeId)) return false;
                     room.Sentence = NextReadySentenceLocked(room);
                     room.Phase = RoomPhases.Submit;
                     return true;

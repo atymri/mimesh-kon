@@ -66,7 +66,12 @@ public class QuickTests
                     Assert.Empty(state.MyHand); // قاضی این راند کارت ندارد
             }
             if (state.Phase == RoomPhases.Writing && state.JudgeId == "me")
-                Assert.True(rooms.QuickStep("7777")); // جملهٔ آماده خودکار می‌آید
+            {
+                // قاضی انسانی خودش جمله می‌نویسد؛ مدیر بازی جمله آماده نمی‌دهد.
+                Assert.False(rooms.QuickStep("7777"));
+                Assert.Equal(RoomPhases.Writing, rooms.StateForPlayer("me")!.Phase);
+                Assert.True(rooms.SubmitSentence("me", $"جملهٔ خودم برای راند {state.Round}").Ok);
+            }
             else if (state.Phase == RoomPhases.Submit && state.JudgeId != "me"
                      && !state.Submitted.Contains("me"))
                 Assert.True(rooms.SubmitCard("me", state.MyHand[0]).Ok);
@@ -87,7 +92,7 @@ public class QuickTests
         var ended = rooms.StateForPlayer("me")!;
         Assert.Equal(RoomPhases.Ended, ended.Phase);
         Assert.Equal(GameData.Rounds, ended.Players.Sum(p => p.Score));
-        // جمله‌های قاضی خودکار متنوع‌اند و تکرار نمی‌شوند.
+        // جمله‌های بازیکن‌های خودکار متنوع‌اند و تکرار نمی‌شوند.
         Assert.True(sentences.Count >= 3, string.Join(" | ", sentences));
         // قاضی در بازی سریع هم نوبتی به ترتیب ورود می‌چرخد.
         Assert.Equal(GameData.Rounds, judgesByRound.Count);
@@ -114,6 +119,47 @@ public class QuickTests
         while (rooms.StateForPlayer("me")!.Phase == RoomPhases.Lobby && guard++ < 20)
             rooms.QuickStep("7777");
         Assert.Equal(RoomPhases.Writing, rooms.StateForPlayer("me")!.Phase);
+    }
+
+    [Fact]
+    public void QuickPlay_HumanJudgeWritesOwnSentenceAndBotJudgeBringsReadyOne()
+    {
+        // nextInt همیشه اولین گزینه است؛ قاضی راند اول خود کاربر می‌شود.
+        var rooms = new RoomService(() => "7777", null, _ => 0);
+        rooms.QuickPlay("me", Me());
+        var guard = 0;
+        while (rooms.StateForPlayer("me")!.Phase != RoomPhases.Writing && guard++ < 50)
+            Assert.True(rooms.QuickStep("7777"));
+
+        var writing = rooms.StateForPlayer("me")!;
+        Assert.Equal("me", writing.JudgeId);
+        Assert.Equal(SentenceModes.Players, writing.SentenceMode);
+        Assert.Equal("", writing.Sentence);
+        // مدیر بازی سریع حق ندارد برای قاضی انسانی جمله آماده بیاورد.
+        Assert.False(rooms.QuickStep("7777"));
+        Assert.Equal(RoomPhases.Writing, rooms.StateForPlayer("me")!.Phase);
+        Assert.Equal("", rooms.StateForPlayer("me")!.Sentence);
+
+        var submitted = rooms.SubmitSentence("me", "جمله‌ای که خودم نوشتم");
+        Assert.True(submitted.Ok, submitted.Error);
+        Assert.Equal(RoomPhases.Submit, submitted.State!.Phase);
+        Assert.Equal("جمله‌ای که خودم نوشتم", submitted.State.Sentence);
+        guard = 0;
+        while (rooms.StateForPlayer("me")!.Phase != RoomPhases.Judging && guard++ < 20)
+            Assert.True(rooms.QuickStep("7777"));
+        Assert.Equal("جمله‌ای که خودم نوشتم", rooms.StateForPlayer("me")!.Sentence);
+
+        // وقتی قاضی بازیکن خودکار است، جملهٔ آماده می‌آورد تا بازی نخوابد.
+        var botRooms = new RoomService(() => "7777", null, max => max - 1);
+        botRooms.QuickPlay("me", Me());
+        guard = 0;
+        while (botRooms.StateForPlayer("me")!.Phase != RoomPhases.Writing && guard++ < 50)
+            Assert.True(botRooms.QuickStep("7777"));
+        Assert.NotEqual("me", botRooms.StateForPlayer("me")!.JudgeId);
+        Assert.True(botRooms.QuickStep("7777"));
+        var botSentence = botRooms.StateForPlayer("me")!;
+        Assert.Equal(RoomPhases.Submit, botSentence.Phase);
+        Assert.Contains(botSentence.Sentence, QuickData.Sentences);
     }
 
     [Fact]
@@ -152,7 +198,10 @@ public class QuickTests
             var state = rooms.StateForPlayer("me")!;
             seqs.Add(state.Seq);
             if (state.Phase == RoomPhases.Writing && state.JudgeId == "me")
-                Assert.True(rooms.QuickStep("7777")); // جملهٔ آماده خودکار می‌آید
+            {
+                Assert.False(rooms.QuickStep("7777"));
+                Assert.True(rooms.SubmitSentence("me", "جملهٔ خودم").Ok);
+            }
             else
                 rooms.QuickStep("7777");
         }
